@@ -20,3 +20,5 @@ src/piper_tts/train/vits/monotonic_align/core.c
 *.so
 
 lightning_logs/
+.venv-vi/
+.voices/
