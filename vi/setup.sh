@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 "${PYTHON:-python3.12}" -m venv .venv-vi
 py=.venv-vi/bin/python
-"$py" -m pip install --only-binary=:all: numpy==2.5.5 onnxruntime==1.32.0 pathvalidate==3.3.1
+"$py" -m pip install --only-binary=:all: numpy==2.5.5 onnxruntime==1.32.0 pathvalidate==3.3.1 cmudict==1.1.3
 # Only the syllable backend is needed. No native eSpeak build.
 "$py" - <<'PY'
 import pathlib, sysconfig
