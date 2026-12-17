@@ -1,5 +1,8 @@
 """Offline smoke tests. Run after setup from the repo root."""
+import os
+import tempfile
 import unicodedata
+from unittest.mock import patch
 import unittest
 import wave
 from pathlib import Path
@@ -28,8 +31,34 @@ class VietnameseTests(unittest.TestCase):
         chunks = self.voice.phonemize("mai " * 501)
         self.assertEqual(len(chunks), 11)
         self.assertEqual(sum(c.count("ngang") for c in chunks), 501)
-        with self.assertRaisesRegex(ValueError, "2026"):
-            self.voice.phonemize("năm 2026")
+        with patch.dict(os.environ, PIPER_VI_STRICT="1"):
+            with self.assertRaisesRegex(ValueError, "2026"):
+                self.voice.phonemize("năm 2026")
+
+    def test_mixed(self):
+        from piper_tts.phonemize_vietnamese import _NAMES, _ACRONYMS, _LETTERS
+        ph = self.voice.phonemize
+        for table in (_NAMES, _ACRONYMS):
+            for key, value in table.items():
+                self.assertEqual(ph(key), ph(value))
+        for value in _LETTERS.values():
+            self.assertTrue(ph(value))
+        self.assertEqual(ph("Ai dùng AI?"), ph("ai dùng ây ai?"))
+        self.assertEqual(ph("Mai xem camera."), ph("Mai xem ca mê ra."))
+        self.assertEqual(ph("2026"), ph("hai không hai sáu"))
+        self.assertEqual(ph("Victoria"), ph("vi to ri ơ"))
+        with self.assertLogs("piper_tts.phonemize_vietnamese", level="WARNING"):
+            self.assertEqual(len(ph("Mai về. Zqxvf. Cô nghỉ.")), 3)
+        self.assertEqual(len(ph("camera " * 17)), 2)
+
+    def test_custom_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "names.json"
+            path.write_text('{"Louis": "lu ích"}', encoding="utf-8")
+            with patch.dict(os.environ, PIPER_VI_LEXICON=str(path)):
+                ph = self.voice.phonemize
+                self.assertEqual(ph("Louis"), ph("lu ích"))
+                self.assertEqual(ph("louis"), ph("lu i"))
 
     def test_audio(self):
         with wave.open(str(ROOT / "demo.wav")) as wav:
