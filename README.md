@@ -16,6 +16,23 @@ afplay .voices/demo.wav
 
 Setup tạo venv riêng và trỏ tới thư mục src hiện tại bằng file .pth. Nếu chuyển thư mục repo hãy chạy lại setup. Chỉ backend tiếng Việt cần được dùng trong cài đặt tối giản này. Các giọng eSpeak cần build native theo hướng dẫn upstream ở dưới. Lần đầu cần mạng để cài thư viện và tải model khoảng 64 MB cùng bảng âm vị từ [tts-ngochuyen-v2](https://huggingface.co/datasets/lamyaya88a/tts-ngochuyen-v2). Script khóa revision, kiểm SHA-256 và tạo cấu hình riêng cạnh model. Các lần inference sau chạy offline. Kiểm tra quyền sử dụng giọng trước khi phân phối. Giấy phép của mã Piper không cấp quyền cho model bên ngoài.
 
+## Tên riêng và từ tiếng Anh xen trong truyện
+
+Cập nhật bằng `git pull --ff-only` rồi chạy lại `bash vi/setup.sh` để cài cmudict. Khi đọc, mọi âm tiết vẫn đi qua Ngọc Huyền Best. Không gọi dịch vụ hay chuyển sang giọng khác.
+
+```bash
+printf '%s\n' '{"Louis":"lu i","Morgan":"mo gân"}' > .voices/names.json
+export PIPER_VI_LEXICON="$PWD/.voices/names.json"
+.venv-vi/bin/python -m piper_tts -m .voices/ngoc_huyen_best.onnx -f .voices/mix.wav \
+  -- "Louis mở camera trên chiếc iPhone. Morgan vừa đến London."
+afplay .voices/mix.wav
+```
+
+- Từ điển riêng dùng JSON UTF-8, phân biệt hoa thường, mỗi khóa một từ, mỗi giá trị là các tiếng Việt hợp lệ cách nhau bằng dấu cách. Đặt biến môi trường trước khi khởi tạo worker. Khởi động lại worker nếu sửa file. Giữ một bản từ điển cố định cho cả truyện.
+- Sau từ điển riêng, engine áp dụng tên và viết tắt thông dụng, ưu tiên âm tiết tiếng Việt, rồi xấp xỉ phát âm theo CMUdict nếu có. Ví dụ AI đọc “ây ai”, còn Ai vẫn đọc “ai”. Nếu tên tiếng Anh trùng âm Việt như Long, thêm vào từ điển theo ngữ cảnh. Với cụm từ nhiều tiếng hoặc từ ghép có gạch nối, chuẩn hóa cả cụm trong pipeline trước.
+- Từ lạ chưa tra được sẽ đánh vần và ghi cảnh báo. Chữ số đọc rời. Một số ký hiệu hoặc chữ ngoài bảng Latin bị bỏ qua kèm cảnh báo. Hãy chuẩn hóa số, ngày tháng, đơn vị, URL và văn bản ngoài tiếng Anh/Việt trong pipeline. Cách đọc tiếng Anh là gần đúng, nên nghe thử tên lặp lại nhiều và ghi đè khi cần.
+- Đặt `PIPER_VI_STRICT=1` để chỉ chấp nhận từ điển riêng và âm tiết Việt, báo lỗi khi không mã hóa được. Chạy kiểm thử mặc định với cả hai biến chưa đặt. Gỡ bằng `unset PIPER_VI_STRICT PIPER_VI_LEXICON`.
+
 ## Gọi từ pipeline qua CLI
 
 ```bash
@@ -48,7 +65,7 @@ for chunk in voice.synthesize("Cô lặng lẽ đứng dậy.", cfg):
 
 - Mặc định giữ noise_w bằng 0 để ổn định thời lượng. Muốn kiểm tra khả năng tái tạo cùng câu, đặt thêm `noise_scale=0.0` hoặc `--noise-scale 0`. Không đảm bảo PCM giống từng byte giữa các nền tảng. Giữ cùng commit, model, môi trường và cách chia đoạn cho cả cuốn.
 - Backend tái dựng từ bảng ID của model. Mỗi âm tiết gồm âm đầu nếu có, vần và thanh. Dùng Unicode để tách dấu. Đây là cách tái dựng thử nghiệm, chưa có bộ phiên âm gốc để đối chiếu. Không dùng file JSON eSpeak tiếng Anh đi kèm bản Best. Giữ các cấu hình eSpeak thông thường cho Original và Mix.
-- Dấu kết câu và xuống dòng tách lượt tổng hợp. Ưu tiên ngắt ở dấu phẩy sau 30 tiếng và giới hạn 50 tiếng mỗi lượt. Với sách dài, gửi từng đoạn để giới hạn bộ nhớ. Chuẩn hóa chữ số, viết tắt, ký hiệu và từ ngoại lai trước. Âm tiết không mã hóa được sẽ báo ValueError để pipeline xử lý. Dùng voice.phonemize(text) để kiểm tra trước.
+- Dấu kết câu và xuống dòng tách lượt tổng hợp. Ưu tiên ngắt ở dấu phẩy sau 30 tiếng và giới hạn 50 tiếng mỗi lượt. Với sách dài, gửi từng đoạn để giới hạn bộ nhớ. Mục từ tự đặt không hợp lệ sẽ báo ValueError. Dùng voice.phonemize(text) để kiểm tra trước.
 - Chỉ thay đổi nhánh inference Python. Chưa thêm training hay backend C++ cho kiểu âm vị này.
 
 ---
