@@ -54,6 +54,7 @@ def main() -> None:
     thai_phonemizer = None
     lithuanian_phonemizer = None
     rules_phonemizer = None
+    vietnamese_phonemizer = None
 
     model = load_vits_model(args.checkpoint)
 
@@ -80,6 +81,12 @@ def main() -> None:
         if config.phoneme_type == PhonemeType.TEXT:
             # Phonemes = codepoints
             sentence_phonemes = [list(unicodedata.normalize("NFD", text))]
+        elif config.phoneme_type == PhonemeType.VIETNAMESE:
+            from ..phonemize_vietnamese import VietnamesePhonemizer
+
+            if vietnamese_phonemizer is None:
+                vietnamese_phonemizer = VietnamesePhonemizer(config.phoneme_id_map)
+            sentence_phonemes = vietnamese_phonemizer.phonemize(text)
         elif config.phoneme_type == PhonemeType.PINYIN:
             from ..phonemize_chinese import ChinesePhonemizer
 
