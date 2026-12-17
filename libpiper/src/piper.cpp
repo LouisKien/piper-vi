@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <thread>
 #include <unordered_map>
 
@@ -83,7 +84,7 @@ static auto utf8_to_codepoints(const std::string &s) -> std::vector<Phoneme> {
 }
 
 auto piper_create_with_options(const piper_create_options *options)
-    -> struct piper_synthesizer * {
+    -> struct piper_synthesizer *try {
   // onnx
   static Ort::Env ort_env{ORT_LOGGING_LEVEL_WARNING, "piper"};
 
@@ -142,6 +143,16 @@ auto piper_create_with_options(const piper_create_options *options)
     return nullptr;
   }
 
+  // Avoid initializing a runtime thread pool for a missing model. A
+  // streaming voice may intentionally ship only the encoder and decoder.
+  const auto encoder_path = split_model_path(model_path, "encoder");
+  const auto decoder_path = split_model_path(model_path, "decoder");
+  const bool has_split_model = std::filesystem::is_regular_file(encoder_path) &&
+                               std::filesystem::is_regular_file(decoder_path);
+  if (!has_split_model && !std::filesystem::is_regular_file(model_path)) {
+    return nullptr;
+  }
+
   std::string config_path_str;
   if (config_path == nullptr) {
     std::string model_path_str(model_path);
@@ -153,6 +164,12 @@ auto piper_create_with_options(const piper_create_options *options)
   std::ifstream config_stream(config_path_str);
   auto config = json::parse(config_stream);
   PhonemeType phoneme_type = PhonemeType::Espeak;
+  // The syllable backend requires the Python frontend. Never silently
+  // interpret a Vietnamese syllable model as a character model.
+  if (config.contains("phoneme_type") &&
+      config["phoneme_type"] == "vietnamese") {
+    return nullptr;
+  }
   if (config.contains("phoneme_type")) {
     phoneme_type = config["phoneme_type"].get<PhonemeType>();
   }
@@ -163,7 +180,10 @@ auto piper_create_with_options(const piper_create_options *options)
     return nullptr;
   }
 
-  auto *synth = new piper_synthesizer();
+  // Own partially initialized sessions on every error path, including
+  // exceptions from config conversion or ONNX Runtime.
+  std::unique_ptr<piper_synthesizer, decltype(&piper_free)> synth(
+      new piper_synthesizer(), &piper_free);
   synth->phoneme_type = phoneme_type;
 
   // Load config options
@@ -387,11 +407,9 @@ auto piper_create_with_options(const piper_create_options *options)
       if (ph->load(synth->openjtalk_dict_dir)) {
         synth->japanese_phonemizer = std::move(ph);
       } else {
-        piper_free(synth);
         return nullptr;
       }
     } catch (...) {
-      piper_free(synth);
       return nullptr;
     }
   }
@@ -414,10 +432,7 @@ auto piper_create_with_options(const piper_create_options *options)
   ::MultiByteToWideChar(CP_ACP, 0, model_path, -1, &model_path_wc[0], sz);
   auto model_path_ort = &model_path_wc[0];
 #endif
-  auto encoder_path = split_model_path(model_path, "encoder");
-  auto decoder_path = split_model_path(model_path, "decoder");
-  if (std::filesystem::exists(encoder_path) &&
-      std::filesystem::exists(decoder_path)) {
+  if (has_split_model) {
     // The full model is not needed when the split model is available
     synth->encoder_session = std::make_unique<Ort::Session>(
         Ort::Session(ort_env, encoder_path.c_str(), synth->session_options));
@@ -431,7 +446,10 @@ auto piper_create_with_options(const piper_create_options *options)
         Ort::Session(ort_env, model_path_ort, synth->session_options));
   }
 
-  return synth;
+  return synth.release();
+} catch (...) {
+  // Do not unwind through the C API.
+  return nullptr;
 }
 
 auto piper_create(const char *model_path, const char *config_path,

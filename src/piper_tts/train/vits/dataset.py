@@ -177,6 +177,12 @@ class VitsDataModule(L.LightningDataModule):
             phoneme_id_map = PHONEME_TO_ID
             phonemes_to_ids = chinese_phonemes_to_ids
 
+        if self.phoneme_type == PhonemeType.VIETNAMESE:
+            if not self.phonemes_path:
+                raise ValueError("Vietnamese training needs --data.phonemes_path")
+            if max_phoneme_id >= self.num_symbols:
+                raise ValueError("Vietnamese phoneme ID exceeds vocabulary")
+
         self.piper_config = PiperConfig(
             num_symbols=self.num_symbols,
             num_speakers=self.num_speakers,
@@ -280,6 +286,17 @@ class VitsDataModule(L.LightningDataModule):
 
             def phonemize(text: str) -> list[list[str]]:
                 return rules_phonemizer.phonemize(text)
+
+        elif self.phoneme_type == PhonemeType.VIETNAMESE:
+            from piper_tts.phonemize_vietnamese import VietnamesePhonemizer
+
+            vietnamese = VietnamesePhonemizer(phoneme_id_map)
+
+            def phonemize(text: str) -> list[list[str]]:
+                sentences = vietnamese.phonemize(text)
+                if any(p not in phoneme_id_map for row in sentences for p in row):
+                    raise ValueError("Incomplete Vietnamese phoneme map")
+                return sentences
 
         elif self.phoneme_type == PhonemeType.TEXT:
             # text = phonemes

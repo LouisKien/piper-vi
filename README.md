@@ -30,7 +30,7 @@ afplay .voices/mix.wav
 
 - Từ điển riêng dùng JSON UTF-8, phân biệt hoa thường, mỗi khóa một từ, mỗi giá trị là các tiếng Việt hợp lệ cách nhau bằng dấu cách. Đặt biến môi trường trước khi khởi tạo worker. Khởi động lại worker nếu sửa file. Giữ một bản từ điển cố định cho cả truyện.
 - Sau từ điển riêng, engine áp dụng tên và viết tắt thông dụng, ưu tiên âm tiết tiếng Việt, rồi xấp xỉ phát âm theo CMUdict nếu có. Ví dụ AI đọc “ây ai”, còn Ai vẫn đọc “ai”. Nếu tên tiếng Anh trùng âm Việt như Long, thêm vào từ điển theo ngữ cảnh. Với cụm từ nhiều tiếng hoặc từ ghép có gạch nối, chuẩn hóa cả cụm trong pipeline trước.
-- Từ lạ chưa tra được sẽ đánh vần và ghi cảnh báo. Chữ số đọc rời. Một số ký hiệu hoặc chữ ngoài bảng Latin bị bỏ qua kèm cảnh báo. Hãy chuẩn hóa số, ngày tháng, đơn vị, URL và văn bản ngoài tiếng Anh/Việt trong pipeline. Cách đọc tiếng Anh là gần đúng, nên nghe thử tên lặp lại nhiều và ghi đè khi cần.
+- Từ lạ chưa tra được sẽ đánh vần và ghi cảnh báo. Chữ số đọc rời. Một số ký hiệu bị bỏ qua kèm cảnh báo. Chữ không hỗ trợ sẽ báo lỗi. Hãy chuẩn hóa số, ngày tháng, đơn vị, URL và văn bản ngoài tiếng Anh/Việt trong pipeline. Cách đọc tiếng Anh là gần đúng, nên nghe thử tên lặp lại nhiều và ghi đè khi cần.
 - Đặt `PIPER_VI_STRICT=1` để chỉ chấp nhận từ điển riêng và âm tiết Việt, báo lỗi khi không mã hóa được. Chạy kiểm thử mặc định với cả hai biến chưa đặt. Gỡ bằng `unset PIPER_VI_STRICT PIPER_VI_LEXICON`.
 
 ## Gọi từ pipeline qua CLI
@@ -66,7 +66,68 @@ for chunk in voice.synthesize("Cô lặng lẽ đứng dậy.", cfg):
 - Mặc định giữ noise_w bằng 0 để ổn định thời lượng. Muốn kiểm tra khả năng tái tạo cùng câu, đặt thêm `noise_scale=0.0` hoặc `--noise-scale 0`. Không đảm bảo PCM giống từng byte giữa các nền tảng. Giữ cùng commit, model, môi trường và cách chia đoạn cho cả cuốn.
 - Backend tái dựng từ bảng ID của model. Mỗi âm tiết gồm âm đầu nếu có, vần và thanh. Dùng Unicode để tách dấu. Đây là cách tái dựng thử nghiệm, chưa có bộ phiên âm gốc để đối chiếu. Không dùng file JSON eSpeak tiếng Anh đi kèm bản Best. Giữ các cấu hình eSpeak thông thường cho Original và Mix.
 - Dấu kết câu và xuống dòng tách lượt tổng hợp. Ưu tiên ngắt ở dấu phẩy sau 30 tiếng và giới hạn 50 tiếng mỗi lượt. Với sách dài, gửi từng đoạn để giới hạn bộ nhớ. Mục từ tự đặt không hợp lệ sẽ báo ValueError. Dùng voice.phonemize(text) để kiểm tra trước.
-- Chỉ thay đổi nhánh inference Python. Chưa thêm training hay backend C++ cho kiểu âm vị này.
+- Kiểu âm vị này dùng Python. Torch inference và bước chuẩn bị training có dispatch VI, cần bảng ID tương thích qua `--data.phonemes_path` khi chuẩn bị dữ liệu và cache mới khi đổi từ điển. Chưa xác nhận huấn luyện trọn chu kỳ. libpiper C++ trả về null nếu nạp kiểu vietnamese.
+
+## Vận hành truyện dài
+
+Dùng **một worker và một voice cho mỗi cuốn**. Khởi tạo bằng `PiperVoice.load(path, threads=8, lexicon="names.json", strict=False)` nếu có từ điển. Tạo voice mới khi đổi sách hoặc sửa từ điển. Tệp được kiểm tra và chụp lại lúc nạp. Tham số tường minh ưu tiên hơn biến môi trường. CLI có `--lexicon` và `--strict-vi`.
+
+```python
+from piper_tts import PiperVoice, SynthesisConfig
+
+voice = PiperVoice.load(".voices/ngoc_huyen_best.onnx")
+cfg = SynthesisConfig(noise_scale=0.4, noise_w_scale=0, length_scale=1, sentence_silence=0.4)
+with open("chapter.txt", encoding="utf-8-sig") as lines, open("chapter.pcm", "wb") as out:
+    for chunk in voice.synthesize_stream(lines, cfg):
+        out.write(chunk.audio_int16_bytes)
+```
+
+- Đưa từng dòng hoàn chỉnh. `synthesize_stream` thêm khoảng nghỉ giữa các đoạn, còn `synthesize` trả từng đoạn không thêm nghỉ. `phonemize` vẫn trả danh sách. Tránh gom toàn bộ audio hoặc danh sách âm vị trong RAM.
+- CLI `-f chapter.wav` ghi tạm cùng thư mục, kiểm tra WAV rồi thay thế khi thành công. Khi dùng `--output-dir`, mỗi file được bảo vệ riêng. Một dòng lỗi không hoàn tác các file trước. PCM, stdout và API ghi vào stream có thể đã gửi một phần khi gặp lỗi. Pipeline chỉ nên công bố chương sau khi đọc hết stream thành công.
+- Tách WAV theo chương để tránh trần RIFF 4 GiB (khoảng 27 giờ ở 22.050 Hz mono 16 bit). Backend VI tách `John_Smith` thành hai từ nếu không có mục ghi đè. Từ trên 1.024 ký tự, đoạn vượt 512 ID, chữ không thể đánh vần hay dòng chỉ gồm dấu câu đều báo lỗi. CLI VI trả mã khác 0 khi không có âm thanh. Dòng trắng được bỏ qua.
+- Lưu commit, phiên bản thư viện, SHA-256 của ONNX, JSON, từ điển và cấu hình đọc cùng manifest của pipeline. Trên Mac dùng `git rev-parse HEAD`, `.venv-vi/bin/python -m pip freeze` và `shasum -a 256 .voices/ngoc_huyen_best.onnx{,.json} .voices/names.json` (bỏ tên file cuối nếu không dùng). Nếu đổi phiên bản giữa cuốn, đối chiếu một đoạn cố định trước khi tiếp tục.
+
+### Tốc độ và bộ nhớ
+
+ONNX CPU của giọng Việt tự chọn tối đa 8 luồng theo số CPU khả dụng. Dùng `--threads 0` để ONNX Runtime tự chọn. Khi RAM hạn chế, thử `--no-cpu-arena` hoặc `cpu_mem_arena=False`. So sánh trên máy đích trước khi tăng số worker. Mỗi worker nạp một model riêng. Thiết lập Mac này chạy CPU.
+
+```bash
+.venv-vi/bin/python vi/benchmark.py --threads 0,2,4,6,8 --rounds 3 > threads.csv
+.venv-vi/bin/python vi/benchmark.py --threads 8 --rounds 5 --input chapter.txt > chapter.csv
+.venv-vi/bin/python vi/benchmark.py --threads 8 --rounds 5 --input chapter.txt --no-arena > low-ram.csv
+```
+
+Benchmark macOS/Linux dùng tiến trình mới cho từng cấu hình, làm nóng rồi đo cả mã hóa văn bản, ONNX và chuyển PCM. Không ghi file audio, không cộng khoảng nghỉ. `realtime_x` càng lớn càng nhanh. So sánh `p95_line_ms`, `rss_mib` cuối từng lượt và `peak_mib`. Kiểm tra RSS có tiếp tục tăng sau khi đã gặp nhiều độ dài câu hay không. Log cấu hình và hash ở stderr.
+
+### HTTP cục bộ tùy chọn
+
+```bash
+.venv-vi/bin/python -m pip install 'Flask>=3,<4'
+.venv-vi/bin/python -m piper_tts.http_server -m .voices/ngoc_huyen_best.onnx --single-voice
+```
+
+Chỉ dùng cho client tin cậy trên loopback. Không đưa Flask development server trực tiếp ra Internet. Chế độ này khóa model, tắt tải giọng và alignment, không lưu nội dung câu vào `/info`. POST JSON tới `/synthesize` với khóa `text`. Mỗi tiến trình xử lý một lượt, bận trả 429, sai tên giọng trả 404, vượt 4.096 ký tự, 64 KiB request hoặc 32 MiB WAV trả 413. WAV lớn hơn 1 MiB chuyển sang file tạm. Dùng API Python cho chương dài.
+
+## Cập nhật fork và đồng bộ Piper gốc
+
+Để lấy thay đổi **đã tích hợp** từ LouisKien/piper-vi, chạy `git switch main && git pull --ff-only origin main`, sau đó `bash vi/setup.sh` và `.venv-vi/bin/python vi/check.py`. Đừng cài đè bằng `pip install -U piper-tts`.
+
+Mốc upstream ban đầu là [OHF-Voice/piper1-gpl v1.9.2](https://github.com/OHF-Voice/piper1-gpl/tree/d38c23a6bfcd8f35341a01f44136883a622402bd). Khi bảo trì fork, bắt đầu từ cây làm việc sạch. Thêm remote lần đầu và tích hợp trên nhánh riêng.
+
+```bash
+git remote get-url upstream || git remote add upstream https://github.com/OHF-Voice/piper1-gpl.git
+git remote -v
+git fetch upstream --tags
+git switch main
+git pull --ff-only origin main
+git switch -c "sync/piper-$(git rev-parse --short upstream/main)"
+git log --oneline HEAD..upstream/main
+git merge --no-ff --no-commit upstream/main
+```
+
+1. Kiểm tra diff và giải quyết xung đột theo từng hunk. Giữ enum VI trong config, tokenizer và nhánh streaming trong voice, bảo vệ WAV ở CLI, giới hạn HTTP, dispatch Torch/dataset, RAII ở libpiper, `vi/`, test và workflow. Dùng `git merge --abort` nếu cần hủy lần merge đang mở.
+2. Chạy setup sạch, cài Flask, chạy `vi/check.py` và benchmark cùng văn bản trước/sau. Dùng môi trường dev riêng theo `.github/workflows/test.yml` để chạy `script/test` và build lại native nếu thay đổi mã C++. Kiểm tra trên macOS arm64, Linux và Windows qua job Ngoc Huyen CPU khi Actions được bật. Nghe đối chiếu đầu, giữa và cuối truyện.
+3. Sau khi kiểm tra, ghi SHA upstream vừa tích hợp vào lịch sử merge, commit rồi `git push -u origin HEAD`. Mở PR vào **LouisKien/piper-vi:main**. Giữ merge commit để Git nhận ra tổ tiên chung cho lần đồng bộ tới. Không reset main theo upstream.
 
 ---
 

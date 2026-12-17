@@ -1,5 +1,7 @@
 """Offline smoke tests. Run after setup from the repo root."""
 import os
+import subprocess
+import sys
 import tempfile
 import unicodedata
 from unittest.mock import patch
@@ -33,7 +35,7 @@ class VietnameseTests(unittest.TestCase):
         self.assertEqual(sum(c.count("ngang") for c in chunks), 501)
         with patch.dict(os.environ, PIPER_VI_STRICT="1"):
             with self.assertRaisesRegex(ValueError, "2026"):
-                self.voice.phonemize("năm 2026")
+                PiperVoice(self.voice.session, self.voice.config).phonemize("năm 2026")
 
     def test_mixed(self):
         from piper_tts.phonemize_vietnamese import _NAMES, _ACRONYMS, _LETTERS
@@ -56,9 +58,105 @@ class VietnameseTests(unittest.TestCase):
             path = Path(directory) / "names.json"
             path.write_text('{"Louis": "lu ích"}', encoding="utf-8")
             with patch.dict(os.environ, PIPER_VI_LEXICON=str(path)):
-                ph = self.voice.phonemize
+                ph = PiperVoice(self.voice.session, self.voice.config).phonemize
                 self.assertEqual(ph("Louis"), ph("lu ích"))
                 self.assertEqual(ph("louis"), ph("lu i"))
+
+    def test_lexicon_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "names.json"
+            path.write_text('{"Louis":"mai"}', "utf-8")
+            old = PiperVoice(self.voice.session, self.voice.config, lexicon=path)
+            path.write_text('{"Louis":"hoa"}', "utf-8")
+            new = PiperVoice(self.voice.session, self.voice.config, lexicon=path)
+            self.assertEqual(old.phonemize("Louis"), self.voice.phonemize("mai"))
+            self.assertEqual(new.phonemize("Louis"), self.voice.phonemize("hoa"))
+            path.write_text('{"Louis":"camera"}', "utf-8")
+            with self.assertRaisesRegex(ValueError, "Louis"):
+                PiperVoice(self.voice.session, self.voice.config, lexicon=path)
+
+    def test_limits(self):
+        ph = self.voice.phonemize
+        self.assertEqual(ph("John_Smith"), ph("John Smith"))
+        self.assertEqual(ph("mai" + "," * 5000 + " hoa"), ph("mai, hoa"))
+        with self.assertRaises(ValueError):
+            ph("a" * 1025)
+        with self.assertRaises(ValueError):
+            ph("xin 你好")
+        with self.assertRaises(ValueError):
+            ph("...")
+
+    def test_lazy_input(self):
+        def paragraphs():
+            yield "Mai về."
+            raise RuntimeError("end of producer")
+
+        stream = self.voice.synthesize_stream(paragraphs())
+        self.assertTrue(next(stream).audio_int16_bytes)
+        with self.assertRaisesRegex(RuntimeError, "producer"):
+            next(stream)
+        stream = self.voice.synthesize("Mai về. " + "a" * 1025)
+        self.assertTrue(next(stream).audio_int16_bytes)
+        with self.assertRaises(ValueError):
+            next(stream)
+
+    def test_atomic_cli(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "out.wav"
+            out.write_bytes(b"previous")
+            command = [sys.executable, "-m", "piper_tts", "-m",
+                       str(ROOT / "ngoc_huyen_best.onnx"), "-f", str(out), "--threads", "2"]
+
+            def run(text):
+                return subprocess.run(command, input=text, encoding="utf-8", capture_output=True,
+                                      env=dict(os.environ, PYTHONUTF8="1"), timeout=90)
+
+            for text in ["", "Mai về.\n你好\n", "Xin chào.\n...\n"]:
+                self.assertNotEqual(run(text).returncode, 0)
+                self.assertEqual(out.read_bytes(), b"previous")
+                self.assertEqual(list(out.parent.iterdir()), [out])
+            result = run("John_Smith")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with wave.open(str(out)) as wav:
+                self.assertGreater(wav.getnframes(), 100)
+
+    def test_http_limits(self):
+        try:
+            from piper_tts import http_server
+        except ImportError:
+            self.skipTest("Optional HTTP dependencies unavailable")
+        argv = ["piper", "-m", str(ROOT / "ngoc_huyen_best.onnx"), "--single-voice"]
+        with patch.object(sys, "argv", argv), patch.object(http_server.Flask, "run", autospec=True) as run:
+            http_server.main()
+        app = run.call_args.args[0]
+        with app.test_client() as client:
+            self.assertEqual(client.get("/all-voices").status_code, 403)
+            self.assertEqual(client.post("/download", json={}).status_code, 403)
+            self.assertEqual(list(client.get("/voices").get_json()), ["ngoc_huyen_best"])
+            # Enter a second request while synthesis owns the lock.
+            original = PiperVoice.synthesize
+
+            def busy(voice, *args, **kwargs):
+                with app.test_client() as other:
+                    response = other.post("/synthesize", json={"text": "Xin chào."})
+                    self.assertEqual(response.status_code, 429)
+                yield from original(voice, *args, **kwargs)
+
+            with patch.object(PiperVoice, "synthesize", busy):
+                with client.post("/synthesize", json={"text": "Mai về."}) as result:
+                    self.assertEqual(result.status_code, 200)
+
+            for payload, code in [
+                ({"text": "Mai về.", "voice": "other"}, 404),
+                ({"text": "mai " * 1025}, 413),
+                ({"text": "Mai về.", "sentence_silence": 1000}, 400),
+                ({"text": "..."}, 400),
+            ]:
+                self.assertEqual(client.post("/synthesize", json=payload).status_code, code)
+            with client.post("/synthesize", json={"text": "Mai về."}) as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.data.startswith(b"RIFF"))
+            self.assertFalse(client.get("/info").get_json()["last"]["text"])
 
     def test_audio(self):
         with wave.open(str(ROOT / "demo.wav")) as wav:

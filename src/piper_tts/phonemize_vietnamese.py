@@ -6,7 +6,9 @@ import os
 import re
 from functools import lru_cache
 import unicodedata as ud
-from typing import Container
+from pathlib import Path
+from types import MappingProxyType
+from typing import Container, Iterable, Iterator, Optional, Union
 
 _LOG = logging.getLogger(__name__)
 _TONES = {"\u0301": "sac", "\u0300": "huyen", "\u0309": "hoi",
@@ -103,12 +105,11 @@ def _approximate(word, symbols):
     return result
 
 
-@lru_cache(maxsize=8)
 def _lexicon(path):
     with open(path, encoding="utf-8-sig") as f:
         data = json.load(f)
     if not isinstance(data, dict) or not all(
-        isinstance(v, str) and k.strip() and v.strip() for k, v in data.items()
+        isinstance(v, str) and re.fullmatch(r"\w+", ud.normalize("NFC", k)) and v.strip() for k, v in data.items()
     ):
         raise ValueError("Expected a JSON object mapping names to Vietnamese readings")
     return {ud.normalize("NFC", k): ud.normalize("NFC", v.lower()).split()
@@ -125,84 +126,129 @@ def _spell(word):
             if base in _LETTERS:
                 parts.extend(_LETTERS[base].split())
             else:
-                _LOG.warning("Skipping unsupported character U+%04X", ord(char))
+                raise ValueError(f"Unsupported letter U+{ord(char):04X}. Add a lexicon entry.")
+        else:
+            raise ValueError(f"Unsupported character U+{ord(char):04X}")
     return parts
 
 
-def _reading(token, symbols, names, strict):
-    word = token.lower()
-    if token in names:
-        return names[token]
-    if strict:
-        _syllable(word, symbols)
-        return [word]
-    if token in _ACRONYMS:
-        return _ACRONYMS[token].split()
-    if word in _NAMES:
-        return _NAMES[word].split()
-    try:
-        _syllable(word, symbols)
-        return [word]
-    except ValueError:
-        pass
-    if word.isascii() and word.isalpha() and not (token.isupper() and len(token) <= 4):
-        approx = _approximate(word, symbols)
-        if approx:
-            return approx
-    if not word.isdecimal():
-        _LOG.warning("Spelling unrecognized token %r", token)
-    return _spell(word)
+# Include combining marks so decomposed Vietnamese works without normalizing
+# an entire book. Underscores are separators except in explicit overrides.
+_PARTS = re.compile(r"[\w\u0300-\u036f]+|\s+|[^\w\s]")
+_PUNCTUATION = ".,!?;:()-'"
 
 
-def _expand(text, symbols):
-    strict = os.getenv("PIPER_VI_STRICT") == "1"
-    path = os.getenv("PIPER_VI_LEXICON")
-    names = _lexicon(path) if path else {}
-    for part in re.findall(r"\w+|\s+|[^\w\s]", text):
-        if part.isspace() or part in ".,!?;:()-'":
-            yield part
-        elif part.isalnum() or part in names or strict:
-            words = _reading(part, symbols, names, strict)
-            for i, word in enumerate(words):
-                if i:
-                    yield " "
-                yield word
+class VietnamesePhonemizer:
+    """One validated snapshot per voice. Inputs are complete phrases or lines."""
+
+    def __init__(self, symbols: Iterable[str],
+                 lexicon: Optional[Union[str, Path]] = None,
+                 strict: Optional[bool] = None):
+        path = os.getenv("PIPER_VI_LEXICON") if lexicon is None else lexicon
+        self.strict = os.getenv("PIPER_VI_STRICT") == "1" if strict is None else strict
+        self.symbols = frozenset(symbols)
+        names = _lexicon(path) if path else {}
+        for key, words in names.items():
+            try:
+                for word in words:
+                    _syllable(word, self.symbols)
+            except ValueError as exc:
+                raise ValueError(f"Invalid lexicon entry {key!r}: {exc}") from exc
+        self.names = MappingProxyType({k: tuple(v) for k, v in names.items()})
+        # A per-instance bounded cache, without a reference back to the voice.
+        inventory = self.symbols
+
+        @lru_cache(maxsize=4096)
+        def encode(word):
+            try:
+                return tuple(_syllable(word, inventory))
+            except ValueError:
+                return ()
+
+        self._encode = encode
+
+    def _word(self, token: str):
+        word = token.lower()
+        if token in self.names:
+            words = self.names[token]
+        elif self.strict:
+            yield _syllable(word, self.symbols)
+            return
+        elif token in _ACRONYMS:
+            words = _ACRONYMS[token].split()
+        elif word in _NAMES:
+            words = _NAMES[word].split()
+        elif encoded := self._encode(word):
+            yield encoded
+            return
         else:
-            if part != "_":
-                _LOG.warning("Skipping symbol %r", part)
-            yield " "
+            words = []
+            if word.isascii() and word.isalpha() and not (token.isupper() and len(token) <= 4):
+                words = _approximate(word, self.symbols)
+            if not words:
+                if not word.isdecimal():
+                    _LOG.warning("Spelling unrecognized token %r", token)
+                words = _spell(word)
+        for part in words:
+            yield self._encode(part) or _syllable(part, self.symbols)
+
+    def iter_sentences(self, text: str) -> Iterator[list[str]]:
+        """Keep only the current sentence. Limit repeated punctuation and words."""
+        tokens: list[str] = []
+        count = 0
+        have_speech = False
+        for match in _PARTS.finditer(text):
+            raw = match[0]
+            if raw.isspace():
+                if "\n" in raw and tokens:
+                    yield tokens
+                    tokens, count = [], 0
+                continue
+            if len(raw) > 1024:
+                raise ValueError(f"Word too long at character {match.start()}")
+            part = ud.normalize("NFC", raw).translate(_PUNCT)
+            if not part:
+                continue
+            if part == "...":
+                part = "."
+            if part in _PUNCTUATION:
+                if tokens:
+                    if tokens[-1] in _PUNCTUATION:
+                        if part in ".!?":
+                            tokens[-1] = part
+                    else:
+                        tokens.append(part)
+                    if part in ".!?" or (part in ",;:" and count >= 30):
+                        yield tokens
+                        tokens, count = [], 0
+                continue
+            if part not in self.names and not any(c.isalnum() for c in part):
+                if part != "_":
+                    if self.strict:
+                        raise ValueError(f"Unsupported symbol {part!r}")
+                    _LOG.warning("Skipping symbol %r", part)
+                continue
+            for token in ([part] if part in self.names else part.split("_")):
+                if not token:
+                    continue
+                for encoded in self._word(token):
+                    if count >= 50:
+                        yield tokens
+                        tokens, count = [], 0
+                    if tokens:
+                        tokens.append(" ")
+                    tokens.extend(encoded)
+                    count += 1
+                    have_speech = True
+        if tokens:
+            yield tokens
+        if not have_speech and text.strip():
+            raise ValueError("Vietnamese input contains no speakable words")
+
+    def phonemize(self, text: str) -> list[list[str]]:
+        return list(self.iter_sentences(text))
 
 
-def phonemize_vietnamese(text: str, symbols: Container[str]) -> list[list[str]]:
-    """Bound individual ONNX calls even for text lacking terminal punctuation."""
-    text = ud.normalize("NFC", text).translate(_PUNCT)
-    sentences: list[list[str]] = []
-    tokens: list[str] = []
-    count = 0
-    space = False
-    for part in _expand(text, symbols):
-        if part.isspace():
-            space = True
-            if "\n" in part and tokens:
-                sentences.append(tokens)
-                tokens, count = [], 0
-            continue
-        if part in ".,!?;:()-'":
-            if tokens:
-                tokens.append(part)
-            if tokens and (part in ".!?" or (part in ",;:" and count >= 30)):
-                sentences.append(tokens)
-                tokens, count = [], 0
-            space = True
-            continue
-        if count >= 50:
-            sentences.append(tokens)
-            tokens, count = [], 0
-        if tokens and space:
-            tokens.append(" ")
-        tokens.extend(_syllable(part, symbols))
-        count += 1
-        space = False
-    if tokens:
-        sentences.append(tokens)
-    return sentences
+def phonemize_vietnamese(text: str, symbols: Iterable[str]) -> list[list[str]]:
+    """List-returning API for callers without a persistent PiperVoice."""
+    return VietnamesePhonemizer(symbols).phonemize(text)

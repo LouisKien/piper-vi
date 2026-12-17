@@ -14,15 +14,20 @@ DIGESTS = {
 }
 
 
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def fetch(name, expected):
     target = ROOT / name
-    if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() == expected:
+    if target.exists() and digest(target) == expected:
         return
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         path = Path(tmp) / name
         subprocess.run(["curl", "-fSL", "--retry", "3", "--connect-timeout", "20",
                         BASE + name, "-o", str(path)], check=True)
-        if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+        if digest(path) != expected:
             raise ValueError(f"SHA-256 mismatch for {name}")
         path.replace(target)
 
@@ -37,7 +42,10 @@ def install():
         "inference": {"noise_scale": 0.4, "noise_w": 0.0, "length_scale": 1.0},
         "phoneme_id_map": json.loads((ROOT / "phoneme_map.json").read_text("utf8")),
     }
-    (ROOT / (MODEL + ".json")).write_text(json.dumps(cfg, indent=2), "utf8")
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        config = Path(tmp) / (MODEL + ".json")
+        config.write_text(json.dumps(cfg, indent=2), encoding="utf8", newline="\n")
+        config.replace(ROOT / config.name)
 
 
 if __name__ == "__main__":

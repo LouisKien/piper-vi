@@ -2,12 +2,14 @@
 
 import argparse
 import logging
+import os
+from contextlib import contextmanager
 import shutil
 import sys
 import tempfile
 import time
 import wave
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from pathvalidate import sanitize_filename
 
 from . import AudioChunk, PiperVoice, SynthesisConfig
 from .audio_playback import AudioPlayer
+from .config import PhonemeType
 from .voice import _with_sentence_silence
 
 _FILE = Path(__file__)
@@ -29,12 +32,38 @@ def _get_version() -> str:
         return "unknown"
 
 
+@contextmanager
+def _atomic_wav(target: Path, require_audio: bool) -> Iterator[wave.Wave_write]:
+    """Publish complete WAVs only. Never reopen a live temp on Windows."""
+    if target.exists() and not target.is_file():
+        raise ValueError("Expected a regular output file. Use - for stdout.")
+    tmp = tempfile.NamedTemporaryFile(dir=target.parent, suffix=".wav.tmp", delete=False)
+    path = Path(tmp.name)
+    try:
+        with tmp, wave.open(tmp, "wb") as writer:
+            yield writer
+            if require_audio and not writer.getnframes():
+                raise ValueError("Empty audio, output not replaced")
+        with wave.open(str(path), "rb") as reader:
+            if reader.getnframes():
+                reader.setpos(reader.getnframes() - 1)
+                if not reader.readframes(1):
+                    raise ValueError("Truncated WAV, output not replaced")
+        os.replace(path, target)
+    finally:
+        path.unlink(missing_ok=True)
+
+
 def main() -> None:
     """Run piper text-to-speech engine."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "-V", "--version", action="version", version=f"piper {_get_version()}"
     )
+    parser.add_argument("--threads", type=int, help="ONNX CPU threads (0 = runtime default)")
+    parser.add_argument("--no-cpu-arena", action="store_true", help="Reduce CPU memory retention")
+    parser.add_argument("--lexicon", type=Path, help="Vietnamese JSON pronunciation dictionary")
+    parser.add_argument("--strict-vi", default=None, action="store_true")
     parser.add_argument("-m", "--model", required=True, help="Path to Onnx model file")
     parser.add_argument("-c", "--config", help="Path to model config file")
     parser.add_argument(
@@ -182,6 +211,10 @@ def main() -> None:
     voice = PiperVoice.load(
         model_path,
         config_path=args.config,
+        threads=args.threads,
+        cpu_mem_arena=not args.no_cpu_arena,
+        lexicon=args.lexicon,
+        strict=args.strict_vi,
         use_cuda=args.cuda,
         download_dir=args.extra_models_dir,
     )
@@ -195,24 +228,34 @@ def main() -> None:
         sentence_silence=args.sentence_silence,
     )
 
+    require_audio = getattr(voice.config, "phoneme_type", None) == PhonemeType.VIETNAMESE
     wav_file: wave.Wave_write
 
     def audio_chunks() -> Iterable[AudioChunk]:
-        # Sentences of every line, so that silence also goes between lines
-        sentence_chunks = (
-            audio_chunk
-            for line in lines()
-            for audio_chunk in voice.synthesize(line, syn_config)
-        )
-        return _with_sentence_silence(sentence_chunks, syn_config)
+        def chunks() -> Iterable[AudioChunk]:
+            for number, line in enumerate(lines(), 1):
+                try:
+                    yield from voice.synthesize(line, syn_config)
+                except ValueError as exc:
+                    raise ValueError(f"Input record {number}: {exc}") from exc
+
+        found = False
+        for chunk in _with_sentence_silence(chunks(), syn_config):
+            found = True
+            yield chunk
+        if require_audio and not found:
+            raise ValueError("Input produced no audio")
 
     def lines_to_wav() -> None:
-        # Set up front so that input without speech still gives a valid WAV file
+        # Include a header even when streaming individual sentences.
         wav_file.setframerate(voice.config.sample_rate)
         wav_file.setsampwidth(2)
         wav_file.setnchannels(1)
         for audio_chunk in audio_chunks():
-            wav_file.writeframes(audio_chunk.audio_int16_bytes)
+            pcm = audio_chunk.audio_int16_bytes
+            if wav_file.getnframes() * 2 + len(pcm) > 0xFFFFFFFF - 36:
+                raise ValueError("WAV exceeds RIFF limit. Split into chapters or use --output-raw")
+            wav_file.writeframes(pcm)
 
     if args.output_raw:
         # Write raw audio to stdout as its produced
@@ -225,6 +268,7 @@ def main() -> None:
         output_dir.mkdir(parents=True, exist_ok=True)
         last_timestamp = 0
 
+        written = False
         for line in lines():
             if args.output_dir_naming == "text":
                 # WAV file is named after input text (may overwrite).
@@ -238,11 +282,13 @@ def main() -> None:
                 last_timestamp = max(time.monotonic_ns(), last_timestamp + 1)
                 wav_path = output_dir / f"{last_timestamp}.wav"
 
-            wav_file = wave.open(str(wav_path), "wb")
-            with wav_file:
+            with _atomic_wav(wav_path, require_audio) as wav_file:
                 voice.synthesize_wav(line, wav_file, syn_config)
 
+            written = True
             _LOGGER.info("Wrote %s", wav_path)
+        if require_audio and not written:
+            raise ValueError("Input produced no audio")
     else:
         if args.output_file == "-":
             # Write WAV file to stdout
@@ -266,8 +312,7 @@ def main() -> None:
                 )
                 args.output_file = "output.wav"
 
-            wav_file = wave.open(args.output_file, "wb")
-            with wav_file:
+            with _atomic_wav(Path(args.output_file), require_audio) as wav_file:
                 lines_to_wav()
 
 
