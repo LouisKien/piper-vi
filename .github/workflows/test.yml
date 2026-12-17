@@ -63,3 +63,37 @@ jobs:
 
       - name: Run tests
         run: script/test
+
+  vietnamese:
+    name: Ngoc Huyen CPU / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    env:
+      PYTHONUTF8: "1"
+      PYTHON: python
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned assets and render demo
+        run: bash vi/setup.sh
+      - name: Exercise CLI, Python API and local HTTP
+        run: |
+          py=.venv-vi/bin/python
+          if [[ "$RUNNER_OS" == Windows ]]; then py=.venv-vi/Scripts/python.exe; fi
+          "$py" -m pip install "Flask>=3,<4"
+          "$py" -c "from piper_tts import http_server"
+          "$py" vi/check.py
+          if [[ "$RUNNER_OS" != Windows ]]; then
+            "$py" vi/benchmark.py --threads 2 --rounds 1
+          fi
