@@ -4,6 +4,7 @@ import contextlib
 import itertools
 import json
 import logging
+import os
 import re
 import sys
 import unicodedata
@@ -203,7 +204,16 @@ class PiperVoice:
     tashkeel_diacritizier: Optional[TashkeelDiacritizer] = None
     taskeen_threshold: Optional[float] = 0.8
 
+    lexicon: Optional[Union[str, Path]] = None
+    strict: Optional[bool] = None
+
     def __post_init__(self) -> None:
+        if self.config.phoneme_type == PhonemeType.VIETNAMESE:
+            from .phonemize_vietnamese import VietnamesePhonemizer
+
+            self._vi = VietnamesePhonemizer(
+                self.config.phoneme_id_map, self.lexicon, self.strict
+            )
         self._run_options = _cuda_run_options(self.session)
 
     @staticmethod
@@ -214,6 +224,11 @@ class PiperVoice:
         espeak_data_dir: Union[str, Path] = ESPEAK_DATA_DIR,
         download_dir: Optional[Union[str, Path]] = None,
         include_alignments: bool = False,
+        *,
+        threads: Optional[int] = None,
+        cpu_mem_arena: bool = True,
+        lexicon: Optional[Union[str, Path]] = None,
+        strict: Optional[bool] = None,
     ) -> "PiperVoice":
         """
         Load an ONNX model and config.
@@ -226,6 +241,10 @@ class PiperVoice:
         :param include_alignments: If True, patch the model in memory (requires the
             onnx package) so phoneme/audio alignments are available even if the model
             file has not been patched with piper_tts.patch_voice_with_alignment.
+        :param threads: Intra-op threads. Zero delegates to ONNX Runtime.
+        :param cpu_mem_arena: Reuse CPU allocations across utterances.
+        :param lexicon: Path to a Vietnamese pronunciation dictionary.
+        :param strict: Reject unrecognized Vietnamese syllables.
         :return: Voice object.
         """
         if config_path is None:
@@ -276,11 +295,24 @@ class PiperVoice:
                 # Tensor not found or model already patched: use it as-is.
                 _LOGGER.debug("Not patching model for alignments: %s", error)
 
+        config = PiperConfig.from_dict(config_dict)
+        options = onnxruntime.SessionOptions()
+        if threads is None and config.phoneme_type == PhonemeType.VIETNAMESE and not use_cuda:
+            # Avoid oversized thread pools on large or CPU-restricted hosts.
+            cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
+            threads = min(8, cores or 1)
+        if threads is not None:
+            if threads < 0:
+                raise ValueError("threads must be >= 0")
+            options.intra_op_num_threads = threads
+        options.enable_cpu_mem_arena = cpu_mem_arena
         return PiperVoice(
-            config=PiperConfig.from_dict(config_dict),
+            config=config,
+            lexicon=lexicon,
+            strict=strict,
             session=onnxruntime.InferenceSession(
                 model_or_path,
-                sess_options=onnxruntime.SessionOptions(),
+                sess_options=options,
                 providers=providers,
             ),
             espeak_data_dir=Path(espeak_data_dir),
@@ -297,9 +329,7 @@ class PiperVoice:
         global _ESPEAK_PHONEMIZER
 
         if self.config.phoneme_type == PhonemeType.VIETNAMESE:
-            from .phonemize_vietnamese import phonemize_vietnamese
-
-            return phonemize_vietnamese(text, self.config.phoneme_id_map)
+            return self._vi.phonemize(text)
 
         if self.config.phoneme_type == PhonemeType.TEXT:
             # Phonemes = codepoints
@@ -455,6 +485,23 @@ class PiperVoice:
 
         return phonemes_to_ids(phonemes, self.config.phoneme_id_map)
 
+    def synthesize_stream(
+        self, texts: Iterable[str], syn_config: Optional[SynthesisConfig] = None
+    ) -> Iterable[AudioChunk]:
+        """Consume complete lines/phrases lazily, with silence between chunks."""
+        cfg = syn_config or _DEFAULT_SYNTHESIS_CONFIG
+
+        def chunks() -> Iterable[AudioChunk]:
+            for line, text in enumerate(texts, 1):
+                if not text.strip():
+                    continue
+                try:
+                    yield from self.synthesize(text, cfg)
+                except ValueError as exc:
+                    raise ValueError(f"Input line {line}: {exc}") from exc
+
+        yield from _with_sentence_silence(chunks(), cfg)
+
     def synthesize(
         self,
         text: str,
@@ -471,14 +518,18 @@ class PiperVoice:
         if syn_config is None:
             syn_config = _DEFAULT_SYNTHESIS_CONFIG
 
-        sentence_phonemes = self.phonemize(text)
-        _LOGGER.debug("text=%s, phonemes=%s", text, sentence_phonemes)
+        vietnamese = self.config.phoneme_type == PhonemeType.VIETNAMESE
+        sentence_phonemes = self._vi.iter_sentences(text) if vietnamese else self.phonemize(text)
 
         for phonemes in sentence_phonemes:
             if not phonemes:
                 continue
 
+            if vietnamese and any(ph not in self.config.phoneme_id_map for ph in phonemes):
+                raise ValueError("Missing Vietnamese symbol in the voice ID map")
             phoneme_ids = self.phonemes_to_ids(phonemes)
+            if vietnamese and len(phoneme_ids) > 512:
+                raise ValueError("Vietnamese sentence exceeds 512 phoneme IDs")
 
             phoneme_id_samples: Optional[np.ndarray] = None
             audio_result = self.phoneme_ids_to_audio(
@@ -490,6 +541,9 @@ class PiperVoice:
             else:
                 # Audio only
                 audio = audio_result
+
+            if vietnamese and (not audio.size or not np.isfinite(audio).all() or not audio.any()):
+                raise ValueError("Model returned empty, silent or non-finite audio")
 
             if syn_config.normalize_audio:
                 max_val = np.max(np.abs(audio))
