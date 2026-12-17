@@ -84,7 +84,7 @@ static auto utf8_to_codepoints(const std::string &s) -> std::vector<Phoneme> {
 }
 
 auto piper_create_with_options(const piper_create_options *options)
-    -> struct piper_synthesizer * try {
+    -> struct piper_synthesizer *try {
   // onnx
   static Ort::Env ort_env{ORT_LOGGING_LEVEL_WARNING, "piper"};
 
@@ -166,7 +166,8 @@ auto piper_create_with_options(const piper_create_options *options)
   PhonemeType phoneme_type = PhonemeType::Espeak;
   // The syllable backend requires the Python frontend. Never silently
   // interpret a Vietnamese syllable model as a character model.
-  if (config.contains("phoneme_type") && config["phoneme_type"] == "vietnamese") {
+  if (config.contains("phoneme_type") &&
+      config["phoneme_type"] == "vietnamese") {
     return nullptr;
   }
   if (config.contains("phoneme_type")) {
