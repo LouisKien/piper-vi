@@ -296,6 +296,11 @@ class PiperVoice:
         """
         global _ESPEAK_PHONEMIZER
 
+        if self.config.phoneme_type == PhonemeType.VIETNAMESE:
+            from .phonemize_vietnamese import phonemize_vietnamese
+
+            return phonemize_vietnamese(text, self.config.phoneme_id_map)
+
         if self.config.phoneme_type == PhonemeType.TEXT:
             # Phonemes = codepoints
             return [list(unicodedata.normalize("NFD", text))]
