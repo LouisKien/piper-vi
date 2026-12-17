@@ -21,6 +21,7 @@ _TEST_DIR = Path(__file__).parent
 
 # Module and class of the phonemizer each non-espeak phoneme type must use
 _PHONEMIZERS = {
+    PhonemeType.VIETNAMESE: ("piper_tts.phonemize_vietnamese", "VietnamesePhonemizer"),
     PhonemeType.PINYIN: ("piper_tts.phonemize_chinese", "ChinesePhonemizer"),
     PhonemeType.HEBREW: ("piper_tts.phonemize_hebrew", "HebrewPhonemizer"),
     PhonemeType.JAPANESE: ("piper_tts.phonemize_japanese", "JapanesePhonemizer"),
