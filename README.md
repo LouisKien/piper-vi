@@ -1,3 +1,60 @@
+# Piper VI · Ngọc Huyền Best
+
+Fork từ OHF-Voice/piper1-gpl v1.9.2. Bổ sung `phoneme_type="vietnamese"` cho **inference Python và CLI Python**. Giữ nguyên API Piper. Bản này dành cho đầu vào tiếng Việt đã chuẩn hóa. Bạn vẫn dùng pipeline riêng để dịch, xử lý tên, số, chia chương và ghép audio.
+
+## Chạy trên Apple Silicon
+
+Dùng macOS 14 trở lên, Terminal arm64, Python 3.12 và curl. Nếu cần, cài Python bằng `brew install python@3.12`. Tránh cài chồng bản PyPI vào môi trường này.
+
+```bash
+git clone https://github.com/LouisKien/piper-vi.git
+cd piper-vi
+bash vi/setup.sh
+afplay .voices/demo.wav
+.venv-vi/bin/python vi/check.py
+```
+
+Setup tạo venv riêng và trỏ tới thư mục src hiện tại bằng file .pth. Nếu chuyển thư mục repo hãy chạy lại setup. Chỉ backend tiếng Việt cần được dùng trong cài đặt tối giản này. Các giọng eSpeak cần build native theo hướng dẫn upstream ở dưới. Lần đầu cần mạng để cài thư viện và tải model khoảng 64 MB cùng bảng âm vị từ [tts-ngochuyen-v2](https://huggingface.co/datasets/lamyaya88a/tts-ngochuyen-v2). Script khóa revision, kiểm SHA-256 và tạo cấu hình riêng cạnh model. Các lần inference sau chạy offline. Kiểm tra quyền sử dụng giọng trước khi phân phối. Giấy phép của mã Piper không cấp quyền cho model bên ngoài.
+
+## Gọi từ pipeline qua CLI
+
+```bash
+source .venv-vi/bin/activate
+python -m piper_tts -m .voices/ngoc_huyen_best.onnx -f .voices/test.wav \
+  --sentence-silence 0.4 -- "Mai nghĩ mình nên nghỉ một lát. Bà bảo cơn bão đã qua."
+afplay .voices/test.wav
+```
+
+Dùng `-i chapter.txt` thay phần từ `--` trở đi để đọc file UTF-8. Có thể gọi đường dẫn tuyệt đối đến .venv-vi/bin/python và model từ tiến trình khác. Dùng `--output-raw` thay cho `-f ...` để nhận PCM signed 16-bit mono 22050 Hz trên stdout.
+
+## Gọi trực tiếp bằng Python
+
+Load một lần trong mỗi worker. Đưa từng câu hoặc đoạn đã chuẩn hóa vào cùng voice. Với môi trường Python 3.12 riêng chưa cài piper-tts, cài các gói ghi trong vi/setup.sh và thêm đường dẫn tuyệt đối tới src của fork vào PYTHONPATH.
+
+```python
+import wave
+from piper_tts import PiperVoice, SynthesisConfig
+
+voice = PiperVoice.load(".voices/ngoc_huyen_best.onnx")
+cfg = SynthesisConfig(noise_scale=0.4, noise_w_scale=0.0,
+                      length_scale=1.0, sentence_silence=0.4)
+with wave.open(".voices/chapter.wav", "wb") as out:
+    voice.synthesize_wav("Mai nghĩ mình nên nghỉ một lát. Ngoài sân, gió vẫn thổi.", out, cfg)
+
+# Với pipeline ghép PCM riêng, mỗi chunk không kèm khoảng nghỉ giữa câu.
+for chunk in voice.synthesize("Cô lặng lẽ đứng dậy.", cfg):
+    pcm = chunk.audio_int16_bytes
+```
+
+- Mặc định giữ noise_w bằng 0 để ổn định thời lượng. Muốn kiểm tra khả năng tái tạo cùng câu, đặt thêm `noise_scale=0.0` hoặc `--noise-scale 0`. Không đảm bảo PCM giống từng byte giữa các nền tảng. Giữ cùng commit, model, môi trường và cách chia đoạn cho cả cuốn.
+- Backend tái dựng từ bảng ID của model. Mỗi âm tiết gồm âm đầu nếu có, vần và thanh. Dùng Unicode để tách dấu. Đây là cách tái dựng thử nghiệm, chưa có bộ phiên âm gốc để đối chiếu. Không dùng file JSON eSpeak tiếng Anh đi kèm bản Best. Giữ các cấu hình eSpeak thông thường cho Original và Mix.
+- Dấu kết câu và xuống dòng tách lượt tổng hợp. Ưu tiên ngắt ở dấu phẩy sau 30 tiếng và giới hạn 50 tiếng mỗi lượt. Với sách dài, gửi từng đoạn để giới hạn bộ nhớ. Chuẩn hóa chữ số, viết tắt, ký hiệu và từ ngoại lai trước. Âm tiết không mã hóa được sẽ báo ValueError để pipeline xử lý. Dùng voice.phonemize(text) để kiểm tra trước.
+- Chỉ thay đổi nhánh inference Python. Chưa thêm training hay backend C++ cho kiểu âm vị này.
+
+---
+
+## Upstream Piper
+
 ![Piper](etc/logo.png)
 
 A fast and local neural text-to-speech engine that embeds [espeak-ng][] for phonemization.
