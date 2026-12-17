@@ -1,7 +1,8 @@
 """Flask web server with HTTP API for Piper."""
 
 import argparse
-import io
+import tempfile
+import threading
 import json
 import logging
 import time
@@ -10,7 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.request import urlopen
 
-from flask import Flask, Response, render_template, request
+from flask import Flask, Response, abort, render_template, request, send_file
 
 from . import PiperVoice, SynthesisConfig
 from .download_voices import VOICES_JSON, download_voice
@@ -22,7 +23,7 @@ _LOGGER = logging.getLogger()
 def main() -> None:
     """Run HTTP server."""
     parser = argparse.ArgumentParser()
-    parser.add_argument("--host", default="0.0.0.0", help="HTTP server host")
+    parser.add_argument("--host", default="127.0.0.1", help="HTTP server host")
     parser.add_argument("--port", type=int, default=5000, help="HTTP server port")
     #
     parser.add_argument("-m", "--model", required=True, help="Path to Onnx model file")
@@ -79,6 +80,9 @@ def main() -> None:
     parser.add_argument(
         "--debug", action="store_true", help="Print DEBUG messages to console"
     )
+    parser.add_argument("--single-voice", action="store_true", help="Disable switching and downloads")
+    parser.add_argument("--threads", type=int, help="ONNX intra-op threads")
+    parser.add_argument("--no-cpu-arena", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO)
 
@@ -118,7 +122,9 @@ def main() -> None:
     default_voice = PiperVoice.load(
         model_path,
         use_cuda=args.cuda,
-        include_alignments=True,
+        threads=args.threads,
+        cpu_mem_arena=not args.no_cpu_arena,
+        include_alignments=not args.single_voice,
         download_dir=args.extra_models_dir,
     )
     loaded_voices: Dict[str, PiperVoice] = {default_model_id: default_voice}
@@ -126,6 +132,9 @@ def main() -> None:
     # Create web server.
     # Images live in the "img" directory and are served under "/img".
     app = Flask(__name__, static_folder="img", static_url_path="/img")
+
+    app.config["MAX_CONTENT_LENGTH"] = 65536
+    synthesis_lock = threading.Lock()
 
     # Info about the most recently synthesized utterance (for the web page).
     last_synthesis: Dict[str, Any] = {}
@@ -250,7 +259,7 @@ def main() -> None:
         voices_dict: Dict[str, Any] = {}
         config_paths: List[Path] = [Path(f"{model_path}.json")]
 
-        for data_dir in args.data_dir:
+        for data_dir in ([] if args.single_voice else args.data_dir):
             for onnx_path in Path(data_dir).glob("*.onnx"):
                 config_path = Path(f"{onnx_path}.json")
                 if config_path.exists():
@@ -273,7 +282,9 @@ def main() -> None:
         Outputs voices.json from the piper-voices repo on HuggingFace.
         See: https://huggingface.co/rhasspy/piper-voices
         """
-        with urlopen(VOICES_JSON) as response:
+        if args.single_voice:
+            abort(403)
+        with urlopen(VOICES_JSON, timeout=15) as response:
             return json.load(response)
 
     @app.route("/download", methods=["POST"])
@@ -292,6 +303,8 @@ def main() -> None:
         Returns the name of the voice.
         Voice format must be <language>-<name>-<quality> like "en_US-lessac-medium".
         """
+        if args.single_voice:
+            abort(403)
         data = json.loads(request.data)
         model_id = data.get("voice")
         if not model_id:
@@ -319,23 +332,48 @@ def main() -> None:
         Anything left out falls back to the command-line arguments, and then to
         the voice config. See /info for the defaults of the current voice.
         """
+        if not synthesis_lock.acquire(blocking=False):
+            abort(429, "Voice busy")
+        try:
+            return render_audio()
+        except (ValueError, TypeError, OverflowError) as exc:
+            abort(400, str(exc))
+        finally:
+            synthesis_lock.release()
+
+    def render_audio() -> Response:
+        nonlocal last_synthesis
         data = json.loads(request.data)
-        text = data.get("text", "").strip()
+        if not isinstance(data, dict) or not isinstance(data.get("text"), str):
+            abort(400, "Expected a text string")
+        text = data["text"].strip()
+        if len(text) > 4096:
+            abort(413, "Send at most 4096 characters per request")
         if not text:
             raise ValueError("No text provided")
 
         _LOGGER.debug(data)
 
         model_id = data.get("voice", default_model_id)
+        if not isinstance(model_id, str) or not model_id or any(c in model_id for c in ("/", "\\", ":", "\0")):
+            abort(400, "Invalid voice ID")
+        if args.single_voice and model_id != default_model_id:
+            abort(404, "Voice not loaded")
         voice = loaded_voices.get(model_id)
         if voice is None:
             for data_dir in args.data_dir:
                 maybe_model_path = Path(data_dir) / f"{model_id}.onnx"
                 if maybe_model_path.is_file():
                     _LOGGER.debug("Loading voice %s", model_id)
+                    # Retain the default and at most one other session.
+                    for key in list(loaded_voices):
+                        if key != default_model_id:
+                            del loaded_voices[key]
                     voice = PiperVoice.load(
                         maybe_model_path,
                         use_cuda=args.cuda,
+                        threads=args.threads,
+                        cpu_mem_arena=not args.no_cpu_arena,
                         include_alignments=True,
                         download_dir=args.extra_models_dir,
                     )
@@ -343,8 +381,7 @@ def main() -> None:
                     break
 
         if voice is None:
-            _LOGGER.warning("Voice not found: %s. Using default voice.", model_id)
-            voice = default_voice
+            abort(404, "Unknown voice")
 
         defaults = voice_defaults(voice)
 
@@ -383,11 +420,18 @@ def main() -> None:
             ),
         )
 
+        if not (0.25 <= syn_config.length_scale <= 3 and
+                0 <= syn_config.noise_scale <= 2 and
+                0 <= syn_config.noise_w_scale <= 2 and
+                0 <= syn_config.sentence_silence <= 5):
+            abort(400, "Invalid synthesis settings")
+
         _LOGGER.debug("Synthesizing text: '%s' with config=%s", text, syn_config)
         phonemes: List[str] = []
         alignments: List[Dict[str, Any]] = []
         start_time = time.monotonic()
-        with io.BytesIO() as wav_io:
+        wav_io = tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
+        try:
             wav_file: wave.Wave_write = wave.open(wav_io, "wb")
             with wav_file:
                 # Set up front so that text without speech still gives a valid WAV
@@ -395,10 +439,15 @@ def main() -> None:
                 wav_file.setsampwidth(2)
                 wav_file.setnchannels(1)
                 for audio_chunk in _with_sentence_silence(
-                    voice.synthesize(text, syn_config, include_alignments=True),
+                    voice.synthesize(text, syn_config, include_alignments=not args.single_voice),
                     syn_config,
                 ):
-                    wav_file.writeframes(audio_chunk.audio_int16_bytes)
+                    pcm = audio_chunk.audio_int16_bytes
+                    if wav_io.tell() + len(pcm) > 32 * 1024 * 1024:
+                        abort(413, "Split this request into smaller phrases")
+                    wav_file.writeframes(pcm)
+                    if args.single_voice:
+                        continue
 
                     # Collect phonemes/alignments for the web page
                     phonemes.extend(audio_chunk.phonemes)
@@ -412,15 +461,24 @@ def main() -> None:
                         )
 
             synthesize_seconds = time.monotonic() - start_time
-            last_synthesis.clear()
-            last_synthesis.update(
-                text=text,
+            length = wav_io.tell()
+            if length <= 44:
+                abort(422, "No audio produced")
+            last_synthesis = dict(
+                text="" if args.single_voice else text,
                 synthesize_seconds=synthesize_seconds,
                 phonemes=phonemes,
                 alignments=alignments,
             )
 
-            return Response(wav_io.getvalue(), mimetype="audio/wav")
+            wav_io.seek(0)
+            response = send_file(wav_io, mimetype="audio/wav", conditional=False)
+            response.content_length = length
+            response.cache_control.no_store = True
+            return response  # the WSGI file wrapper owns the spool
+        except BaseException:
+            wav_io.close()
+            raise
 
     app.run(host=args.host, port=args.port)
 
