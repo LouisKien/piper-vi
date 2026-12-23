@@ -27,31 +27,49 @@ _BREAK_BEFORE = frozenset(
 )
 
 
+def _encode_bare(bare: str, tone: str, symbols: Container[str]) -> Optional[list[str]]:
+    ok = lambda r: bool(r) and r in symbols and r[0] in _VOWELS and not (
+        r.endswith(_CHECKED) and tone not in ("sac", "nang")
+    )
+    if bare == "gi" and "gi" in symbols and ok("i"):
+        return ["gi", "i", tone]
+    if bare.startswith("gi") and len(bare) > 2 and "gi" in symbols and bare[2] not in "aăâeoôơuưy" and ok("i" + bare[2:]):
+        return ["gi", "i" + bare[2:], tone]
+    if bare.startswith("quy") and len(bare) > 3 and "qu" in symbols and not ok(bare[2:]) and ok("i" + bare[3:]):
+        return ["qu", "i" + bare[3:], tone]
+    for n in (3, 2, 1, 0):
+        onset, rhyme = bare[:n], bare[n:]
+        if n and (onset not in _ONSETS or onset not in symbols):
+            continue
+        if onset == "c" and rhyme and rhyme[0] in "eêi":
+            continue
+        if ok(rhyme):
+            return ([onset] if onset else []) + [rhyme, tone]
+    return None
+
+
 def _syllable(word: str, symbols: Container[str]) -> list[str]:
     # Retain breve, circumflex and horn even when the dot below sorts first.
     chars = ud.normalize("NFD", word)
     tones = [_TONES[c] for c in chars if c in _TONES]
     bare = ud.normalize("NFC", "".join(c for c in chars if c not in _TONES))
     if word.isalpha() and len(tones) <= 1:
-        tone = tones[0] if tones else "ngang"
-        ok = lambda r: bool(r) and r in symbols and r[0] in _VOWELS and not (
-            r.endswith(_CHECKED) and tone not in ("sac", "nang")
-        )
-        if bare == "gi" and "gi" in symbols and ok("i"):
-            return ["gi", "i", tone]
-        if bare.startswith("gi") and len(bare) > 2 and "gi" in symbols and bare[2] not in "aăâeoôơuưy" and ok("i" + bare[2:]):
-            return ["gi", "i" + bare[2:], tone]
-        if bare.startswith("quy") and len(bare) > 3 and "qu" in symbols and not ok(bare[2:]) and ok("i" + bare[3:]):
-            return ["qu", "i" + bare[3:], tone]
-        for n in (3, 2, 1, 0):
-            onset, rhyme = bare[:n], bare[n:]
-            if n and (onset not in _ONSETS or onset not in symbols):
-                continue
-            if onset == "c" and rhyme and rhyme[0] in "eêi":
-                continue
-            if ok(rhyme):
-                return ([onset] if onset else []) + [rhyme, tone]
+        if encoded := _encode_bare(bare, tones[0] if tones else "ngang", symbols):
+            return encoded
     raise ValueError(f"Unsupported Vietnamese syllable {word!r}. Spell out numbers and foreign words.")
+
+
+def _repair_vi(word: str, symbols: Container[str]) -> Optional[list[str]]:
+    """Best-effort repair for common Vietnamese typing/OCR glitches in non-strict mode."""
+    chars = ud.normalize("NFD", word)
+    tones = [_TONES[c] for c in chars if c in _TONES]
+    bare = ud.normalize("NFC", "".join(c for c in chars if c not in _TONES))
+    if not bare or not bare.isalpha():
+        return None
+    fixed_bare = bare.replace("ưo", "ươ")
+    if len(tones) <= 1 and fixed_bare == bare:
+        return None
+    return _encode_bare(fixed_bare, tones[0] if tones else "ngang", symbols)
 
 
 # All expansions return *Vietnamese* text. Never change the speaker or ID map.
@@ -80,6 +98,7 @@ _ROMAN_VAL = {"I": 1, "V": 5, "X": 10}
 _SCALES = ("", "nghìn", "triệu", "tỷ")
 _RE_THOUS_DOT = re.compile(r"\d{1,3}(?:\.\d{3})+")
 _RE_THOUS_COMMA = re.compile(r"\d{1,3}(?:,\d{3})+")
+_RE_INVISIBLE = re.compile(r"[\u00ad\u200b-\u200d\u2060\ufeff]")
 _RE_ELLIPSIS_MID = re.compile(r"(?:\.\.\.|…)(?=\s+[a-zà-ỹđ])")
 _RE_ROMAN = re.compile(
     r"(?i)\b(chương|phần|tập|hồi|mục|quyển|thế\s+kỷ|thế\s+chiến|quận|cấp|loại|hạng|giai\s+đoạn|thời\s+kỳ|đợt|bước|bài|điều)(\s+)"
@@ -192,6 +211,7 @@ def _date_short(m: re.Match[str]) -> str:
 
 def _normalize_vi(text: str) -> str:
     """Normalize basic Vietnamese numbers, dates, times and punctuation."""
+    text = _RE_INVISIBLE.sub("", text)
     if not text.isascii():
         text = ud.normalize("NFC", text)
     # Mid-sentence hesitation ellipsis followed by lowercase becomes a comma pause.
@@ -311,7 +331,8 @@ def _spell(word: str, strict: bool = False) -> list[str]:
 
 # Include combining marks so decomposed Vietnamese works without normalizing
 # an entire book. Underscores are separators except in explicit overrides.
-_PARTS = re.compile(r"[\w\u0300-\u036f]+|\s+|[^\w\s]")
+# Keep Latin/Vietnamese words separate from adjacent non-Latin scripts or symbols.
+_PARTS = re.compile(r"[A-Za-z0-9_\u00c0-\u024f\u1e00-\u1eff\u0300-\u036f]+|\s+|[^\w\s]|[\w]+")
 _PUNCTUATION = ".,-"
 
 
@@ -359,10 +380,18 @@ class VietnamesePhonemizer:
             yield encoded
             return
         else:
+            if repaired := _repair_vi(word, self.symbols):
+                _LOG.warning("Repaired malformed Vietnamese syllable %r", token)
+                yield repaired
+                return
             words = []
             acronym = token.isupper() and 2 <= len(token) <= 4 and word.isascii() and word.isalpha()
             if word.isascii() and word.isalpha() and not acronym:
                 words = _approximate(word, self.symbols)
+            elif word.isalpha() and not acronym:
+                folded = "".join(c for c in ud.normalize("NFKD", word) if not ud.combining(c))
+                if folded.isascii() and folded.isalpha():
+                    words = _approximate(folded, self.symbols)
             if not words:
                 if not word.isdecimal() and not acronym:
                     _LOG.warning("Spelling unrecognized token %r", token)

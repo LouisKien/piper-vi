@@ -121,10 +121,18 @@ class VietnameseTests(unittest.TestCase):
         with self.assertLogs("piper_tts.phonemize_vietnamese", level="WARNING"):
             self.assertEqual(ph("xin 你好"), ph("xin"))
         with self.assertLogs("piper_tts.phonemize_vietnamese", level="WARNING"):
+            self.assertEqual(ph("chào你 bạn."), ph("chào bạn."))
+        with self.assertLogs("piper_tts.phonemize_vietnamese", level="WARNING"):
             self.assertEqual(ph("---"), [])
+        self.assertEqual(ph("ng\u200bười đư\u00adợc"), ph("người được"))
+        with self.assertLogs("piper_tts.phonemize_vietnamese", level="WARNING"):
+            self.assertEqual(ph("Tôi đưọc nghỉ, má\u0300 ơi."), ph("Tôi được nghỉ, má ơi."))
+        self.assertEqual(ph("Café"), ph("cafe"))
         strict_ph = PiperVoice(self.voice.session, self.voice.config, strict=True).phonemize
         with self.assertRaises(ValueError):
             strict_ph("xin 你好")
+        with self.assertRaises(ValueError):
+            strict_ph("đưọc")
         with self.assertRaises(ValueError):
             strict_ph("...")
 
