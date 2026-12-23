@@ -1,8 +1,8 @@
-"""Vietnamese spoken normalization for STEM, Computer Science and Social Sciences."""
+"""Vietnamese spoken normalization for STEM, CS, Social Sciences, Finance, Admin, Engineering, Digital & Music."""
 
 import re
 
-# Vietnamese letter readings used in STEM & CS formulas (distinct from English spelling).
+# Vietnamese letter readings used in formulas, codes and acronyms.
 _VI_LETTER = {
     "a": "a", "b": "bê", "c": "xê", "d": "đê", "e": "e", "f": "ép", "g": "gờ",
     "h": "hát", "i": "i", "j": "gi", "k": "ca", "l": "lờ", "m": "mờ", "n": "en",
@@ -16,6 +16,20 @@ _SUP_CHARGE_NUM = str.maketrans("²³⁴⁵⁶⁷⁸⁹", "23456789")
 _COMPASS = {
     "B": "bắc", "N": "nam", "Đ": "đông", "T": "tây",
     "E": "đông", "W": "tây", "S": "nam",
+}
+_PREFIX_CURRENCY = {
+    "$": "đô la", "€": "ơ rô", "£": "bảng anh",
+    "¥": "yên nhật", "₩": "uôn", "฿": "bạt thái",
+}
+_SUFFIX_CURRENCY = {
+    "vnđ": "đồng", "vnd": "đồng", "đ": "đồng", "₫": "đồng",
+    "usd": "đô la", "eur": "ơ rô", "gbp": "bảng anh", "jpy": "yên nhật",
+    "krw": "uôn", "cny": "nhân dân tệ", "ndt": "nhân dân tệ",
+    "thb": "bạt thái", "aud": "đô la úc", "sgd": "đô la sinh ga po",
+}
+_TLD_READ = {
+    "vn": "vê en", "com": "com", "net": "nét", "org": "o rờ gờ",
+    "edu": "e đu", "gov": "gờ ô vê", "io": "ai ô", "ai": "ây ai", "dev": "đép",
 }
 
 # 24 Greek letters (lower & upper). μ/Ω are disambiguated when used as SI units.
@@ -73,9 +87,10 @@ _MATH_SYMBOLS = {
     "ℕ": "tập số tự nhiên", "ℤ": "tập số nguyên", "ℚ": "tập số hữu tỷ",
     "ℝ": "tập số thực", "ℂ": "tập số phức",
     "♂": "đực", "♀": "cái", "©": "bản quyền",
+    "♯": "thăng", "♭": "giáng", "♮": "bình",
 }
 
-# Compound units with dots or negative exponents (matched before generic dot/exponent rules).
+# Compound units with dots or exponents (matched before generic dot/exponent rules).
 _COMPOUND_DOT_SUP_UNITS = {
     "m·s⁻²": "mét trên giây bình phương", "m⋅s⁻²": "mét trên giây bình phương",
     "m·s⁻¹": "mét trên giây", "m⋅s⁻¹": "mét trên giây",
@@ -95,6 +110,7 @@ _COMPOUND_DOT_SUP_UNITS = {
     "m/s²": "mét trên giây bình phương", "m/s^2": "mét trên giây bình phương",
     "W/m²": "oát trên mét vuông", "W/m^2": "oát trên mét vuông",
     "người/km²": "người trên ki lô mét vuông", "người/km^2": "người trên ki lô mét vuông",
+    "m³/h": "mét khối trên giờ", "m^3/h": "mét khối trên giờ",
     "m³/s": "mét khối trên giây", "m^3/s": "mét khối trên giây",
     "g/cm³": "gam trên xăng ti mét khối", "g/cm^3": "gam trên xăng ti mét khối",
     "kg/m³": "ki lô gam trên mét khối", "kg/m^3": "ki lô gam trên mét khối",
@@ -112,13 +128,22 @@ _COMPOUND_DOT_SUP_UNITS = {
 
 # Case-sensitive units that only activate immediately after a number.
 _UNITS_CS = {
-    # Kinematics & compound SI
-    "km/h": "ki lô mét trên giờ", "m/s": "mét trên giây",
-    "cm/s": "xăng ti mét trên giây", "mm/s": "mi li mét trên giây",
+    # Kinematics, automotive, construction & compound SI
+    "L/100km": "lít trên một trăm ki lô mét", "l/100km": "lít trên một trăm ki lô mét",
+    "km/L": "ki lô mét trên lít", "km/l": "ki lô mét trên lít",
+    "km/h": "ki lô mét trên giờ", "mm/h": "mi li mét trên giờ",
+    "m/s": "mét trên giây", "cm/s": "xăng ti mét trên giây", "mm/s": "mi li mét trên giây",
     "rad/s": "ra đi an trên giây", "rpm": "vòng trên phút",
     "J/kg": "giun trên ki lô gam", "V/m": "vôn trên mét", "A/m": "am pe trên mét",
     "ha": "héc ta", "tấn/ha": "tấn trên héc ta", "tạ/ha": "tạ trên héc ta",
     "mm/năm": "mi li mét trên năm",
+    "Nm": "niu tơn mét", "cc": "xê xê", "HP": "mã lực", "hp": "mã lực",
+    "kVA": "ki lô vôn am pe", "VA": "vôn am pe", "BTU": "bê tê u",
+    "dBm": "đê xi ben em", "dBA": "đê xi ben a",
+    # Imperial / US customary units
+    "inches": "in", "inch": "in", "ft": "phít", "yd": "dát", "miles": "dặm", "mile": "dặm",
+    "lbs": "pao", "lb": "pao", "oz": "ao xơ", "gal": "ga lông",
+    "psi": "pi ét ai", "mph": "dặm trên giờ", "nmi": "hải lý", "kt": "hải lý trên giờ",
     # Chemistry & biology concentrations / medical
     "kJ/mol": "ki lô giun trên mon", "J/mol": "giun trên mon",
     "g/mol": "gam trên mon", "mol/kg": "mon trên ki lô gam",
@@ -194,7 +219,7 @@ _PLAIN_CHEM = {
     "CaO", "MgO", "BaO", "NaBr", "KBr", "LiOH", "AgBr", "FeS", "CuS", "ZnS",
 }
 
-# Case-sensitive domain terms across Biology, Chemistry, CS and Social Sciences.
+# Case-sensitive domain terms across STEM, CS, Finance, Admin, Law & Social Sciences.
 _DOMAIN_TERMS = {
     # Chemistry & Biology / Medicine
     "pH": "pê hát", "pKa": "pê ca a", "pOH": "pê ô hát",
@@ -207,11 +232,28 @@ _DOMAIN_TERMS = {
     "IgG": "i gờ gê", "IgM": "i gờ em", "IgA": "i gờ a", "IgE": "i gờ e",
     "BMI": "bê em i", "ECG": "e xê gê", "MRI": "em a ai",
     "HIV": "hát i vê", "HBV": "hát bê vê", "HCV": "hát xê vê",
-    # Computer Science
+    # Computer Science & Digital
     "HTTPS": "ết ti ti pi ét", "NoSQL": "nâu ét kiu eo", "DevOps": "đép óp",
     "IoT": "ai ô ti", "macOS": "mác âu ét", "iOS": "ai âu ét",
     "IPv4": "ai pi vê bốn", "IPv6": "ai pi vê sáu", "UTF-8": "diu ti ép tám",
     "Node.js": "nốt giây ét", "HTTP/2": "ết ti ti pi hai",
+    # Finance, Economics & Commerce
+    "VN-Index": "vê en in đếch", "EBITDA": "e bít đa",
+    "P/E": "pê trên e", "P/B": "pê trên bê",
+    "GDP": "gi đi pi", "GNP": "gi en pi", "CPI": "xi pi ai",
+    "FDI": "ép đi ai", "ODA": "ô đi ây", "VAT": "vê a tê",
+    "IPO": "ai pi ô", "ROI": "rờ ô i", "ROE": "rờ ô e", "ROA": "rờ ô a",
+    "KPI": "cây pi ai", "EPS": "e pê ét",
+    "TNHH": "trách nhiệm hữu hạn", "CTCP": "công ty cổ phần",
+    # Vietnamese Administration, Law & Education
+    "UBND": "ủy ban nhân dân", "HĐND": "hội đồng nhân dân", "MTTQ": "mặt trận tổ quốc",
+    "BHXH": "bảo hiểm xã hội", "BHYT": "bảo hiểm y tế", "BHTN": "bảo hiểm thất nghiệp",
+    "THPT": "trung học phổ thông", "THCS": "trung học cơ sở",
+    "SĐT": "số điện thoại", "STK": "số tài khoản", "CMND": "chứng minh nhân dân",
+    "GPLX": "giấy phép lái xe", "GCNQSDĐ": "giấy chứng nhận quyền sử dụng đất",
+    "NĐ-CP": "nghị định chính phủ", "QĐ-TTg": "quyết định thủ tướng",
+    "TT-BTC": "thông tư bộ tài chính", "TT-BYT": "thông tư bộ y tế",
+    "TT-BGDĐT": "thông tư bộ giáo dục và đào tạo", "TT-BGTVT": "thông tư bộ giao thông vận tải",
     # History, Geography & Literature (Social Sciences)
     "TCN": "trước công nguyên", "SCN": "sau công nguyên",
     "tr.CN": "trước công nguyên", "s.CN": "sau công nguyên",
@@ -220,7 +262,31 @@ _DOMAIN_TERMS = {
     "ĐNÁ": "đông nam á",
 }
 
+_ADMIN_ABBREV = [
+    (re.compile(r"\b(?:TP\.\s*HCM|TPHCM)\b"), "thành phố hồ chí minh"),
+    (re.compile(r"\bTP\.\s*(?=[A-ZÀ-ỸĐ])"), "thành phố "),
+    (re.compile(r"\bTX\.\s*(?=[A-ZÀ-ỸĐ])"), "thị xã "),
+    (re.compile(r"\bTT\.\s*(?=[A-ZÀ-ỸĐ])"), "thị trấn "),
+    (re.compile(r"\bPGS\.\s*TS\.?"), "phó giáo sư tiến sĩ"),
+    (re.compile(r"\bGS\.\s*TS\.?"), "giáo sư tiến sĩ"),
+    (re.compile(r"\bPGS\.\s*(?=[A-ZÀ-ỸĐ])"), "phó giáo sư "),
+    (re.compile(r"\bGS\.\s*(?=[A-ZÀ-ỸĐ])"), "giáo sư "),
+    (re.compile(r"\bThS\.\s*(?=[A-ZÀ-ỸĐ])"), "thạc sĩ "),
+    (re.compile(r"\bTS\.\s*(?=[A-ZÀ-ỸĐ])"), "tiến sĩ "),
+    (re.compile(r"\bBS\.\s*(?=[A-ZÀ-ỸĐ])"), "bác sĩ "),
+    (re.compile(r"\bDS\.\s*(?=[A-ZÀ-ỸĐ])"), "dược sĩ "),
+    (re.compile(r"\bKS\.\s*(?=[A-ZÀ-ỸĐ])"), "kỹ sư "),
+    (re.compile(r"\bLS\.\s*(?=[A-ZÀ-ỸĐ])"), "luật sư "),
+    (re.compile(r"\bKTS\.\s*(?=[A-ZÀ-ỸĐ])"), "kiến trúc sư "),
+    (re.compile(r"\bĐH\s+(?=[A-ZÀ-ỸĐ])"), "đại học "),
+    (re.compile(r"\bCĐ\s+(?=[A-ZÀ-ỸĐ])"), "cao đẳng "),
+    (re.compile(r"\bQ\.\s*(\d+)\b"), r"quận \1"),
+    (re.compile(r"\bP\.\s*(\d+)\b"), r"phường \1"),
+    (re.compile(r"\bQH(\d{1,2})\b"), r"quốc hội khóa \1"),
+]
+
 _NUM = r"-?\d+(?:[.,]\d+)?"
+_GROUPED_NUM = r"\d{1,3}(?:\.\d{3})+|\d+(?:[.,]\d+)?"
 _COMP_ALT = "|".join(re.escape(k) for k in sorted(_COMPOUND_DOT_SUP_UNITS, key=len, reverse=True))
 _UNIT_ALT = "|".join(re.escape(k) for k in sorted(_UNITS_CS, key=len, reverse=True))
 _TERM_ALT = "|".join(re.escape(k) for k in sorted(_DOMAIN_TERMS, key=len, reverse=True))
@@ -228,16 +294,42 @@ _PLAIN_CHEM_ALT = "|".join(sorted(_PLAIN_CHEM, key=len, reverse=True))
 _GREEK_ALT = "|".join(re.escape(k) for k in _GREEK)
 _FRAC_ALT = "|".join(re.escape(k) for k in _FRACTIONS)
 _MATH_ALT = "|".join(re.escape(k) for k in _MATH_SYMBOLS)
+_SUF_CUR_ALT = "|".join(re.escape(k) for k in sorted(_SUFFIX_CURRENCY, key=len, reverse=True))
 
-# Social sciences / typography / citation
-_RE_CJK_BRACKETS = re.compile(r"[《》〈〉「」【】]")
+# Typography, music notes, citations, legal doc numbers
+_RE_DECORATIVE = re.compile(r"[《》〈〉「」【】♩♪♫♬]")
 _RE_VERSE_SLASH = re.compile(r"\s+/\s+")
 _RE_AMPERSAND = re.compile(r"\s+&\s+")
 _RE_SECTION = re.compile(r"§\s*(\d+)")
 _RE_NUMERO = re.compile(r"№\s*(\d+)")
 _RE_PAGE = re.compile(r"(?i)\btr\.\s*(\d+)")
 _RE_TK = re.compile(r"\b(?:TK|tk\.)\s*(?=[IVXLC\d])")
+_RE_LEGAL_DOC = re.compile(r"\b(\d+)/(\d{4})/(NĐ-CP|QĐ-TTg|TT-BTC|TT-BYT|TT-BGDĐT|TT-BGTVT)\b")
 _RE_MAP_SCALE = re.compile(r"(?<![\w.])1:(\d{1,3}(?:\.\d{3})+|\d{3,})(?!\d)")
+
+# Digital life: email, intl phone, versions, aspect ratios, 24/7, 5G/4K/3D, chip codes
+_RE_EMAIL = re.compile(r"\b([A-Za-z0-9._-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z]{2,})+)\b")
+_RE_INTL_PHONE = re.compile(r"\+(\d{1,3})((?:[\s.-]\d{2,4}){2,3})\b")
+_RE_VER_V = re.compile(r"(?i)\b(?:phiên\s+bản\s+)?v(\d+(?:\.\d+)+)\b")
+_RE_VER_BARE = re.compile(r"(?<![\w.])(\d{1,2}(?:\.\d{1,2}){2,})(?![\w])")
+_RE_ASPECT_CTX = re.compile(r"(?i)(\b(?:tỉ\s+lệ|tỷ\s+lệ|màn\s+hình|khung\s+hình)\s+)(\d{1,2}):(\d{1,2})\b")
+_RE_ASPECT_BARE = re.compile(r"(?<![\w:])(16:9|21:9|4:3|3:2|1:1)(?![\w:])")
+_RE_ASPECT_CHAIN = re.compile(r"(?i)(chia\s+\d{1,2}\s+(?:và|hoặc|hay)\s+)(\d{1,2}):(\d{1,2})\b")
+_RE_24_7 = re.compile(r"\b24/7\b")
+_RE_TECH_GEN = re.compile(r"(?<![\w\u0300-\u036f])([2-6])G(?![\w\u0300-\u036f])")
+_RE_TECH_RES = re.compile(r"(?<![\w\u0300-\u036f])([248])K(?![\w\u0300-\u036f])")
+_RE_TECH_DIM = re.compile(r"(?<![\w\u0300-\u036f])([234])D(?![\w\u0300-\u036f])")
+_RE_DIAMETER = re.compile(r"Ø\s*(\d+(?:[.,]\d+)?)")
+_SOLFEGE = {"do": "đô", "re": "rê", "mi": "mi", "fa": "pha", "sol": "son", "la": "la", "si": "si"}
+_RE_SOLFEGE_ACC = re.compile(r"(?i)(?<![A-Za-zÀ-ỹđ])(do|re|mi|fa|sol|la|si)([♯♭♮])")
+_RE_NOTE_ACC = re.compile(r"(?<![A-Za-zÀ-ỹđ])([A-G])([♯♭♮])")
+
+# Finance: prefix/suffix currencies & colloquial Vietnamese money (50k, 15tr, 2tr5)
+_RE_PRE_CUR = re.compile(rf"([$€£¥₩฿])\s*({_GROUPED_NUM})(?![\w\u0300-\u036f])")
+_RE_SUF_CUR = re.compile(rf"(?<![\w.])({_GROUPED_NUM})\s*({_SUF_CUR_ALT})(?![\w\u0300-\u036f])", re.IGNORECASE)
+_RE_SHORTHAND_TR_HALF = re.compile(r"(?<![\w.])(\d+)tr([1-9])(?![\w\u0300-\u036f])", re.IGNORECASE)
+_RE_SHORTHAND_TR = re.compile(r"(?<![\w.])(\d+(?:,\d+)?)tr(?![\w\u0300-\u036f])", re.IGNORECASE)
+_RE_SHORTHAND_K = re.compile(r"(?<![\w.])(\d+(?:,\d+)?)k(?![\w\u0300-\u036f])")
 
 # Geography DMS coordinates & bare DMS angles
 _RE_COORD = re.compile(r"(?<![\w.])(\d{1,3})°(\d{1,2})[′'](?:(\d{1,2})[″\"])?\s*([BNĐTSEW])(?![\w\u0300-\u036f])")
@@ -282,6 +374,7 @@ _RE_ASCII_POW = re.compile(r"(?<![\wÀ-ỹđ])([a-zA-Z]|\d+(?:[.,]\d+)?)\^(-?\d+
 _RE_SUP_NUM = re.compile(r"([⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+)")
 _RE_SUP_N = re.compile(r"ⁿ")
 _RE_VAR_POWER = re.compile(r"(?<![A-Za-zÀ-ỹđ])([a-zA-Z])(?=(?:[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+|ⁿ))")
+_RE_CODE_ALNUM = re.compile(r"(?<![\w\u0300-\u036f])([A-Z])(\d{1,2})(?![\w\u0300-\u036f])")
 _RE_DOT_MUL = re.compile(r"(?<=\S)\s*[·⋅]\s*(?=\S)")
 _RE_GREEK = re.compile(rf"({_GREEK_ALT})")
 _RE_FRAC = re.compile(rf"({_FRAC_ALT})")
@@ -294,6 +387,7 @@ _RE_OP_ASCII_VAR = re.compile(
     r"(\b(?:cộng|trừ|nhân|chia|bằng|khác|nhỏ hơn|lớn hơn|xấp xỉ|của|tiến tới|suy ra|tương đương|giao|hợp|phủ định|thuận với)\s+)([a-zA-Z])(?![A-Za-zÀ-ỹđ])"
 )
 _RE_MULTI_SPACE = re.compile(r" {2,}")
+_DIGITS = "không một hai ba bốn năm sáu bảy tám chín".split()
 
 
 def _spell_chem_group(group: str) -> str:
@@ -336,12 +430,23 @@ def _expand_big_o(m: re.Match[str]) -> str:
     return f" ô lớn của {inner} "
 
 
+def _expand_email(m: re.Match[str]) -> str:
+    user = m[1].replace(".", " chấm ").replace("_", " gạch dưới ").replace("-", " gạch ngang ")
+    parts = m[2].split(".")
+    dom = " chấm ".join(_TLD_READ.get(p.lower(), p) for p in parts)
+    return f"{user} a còng {dom}"
+
+
 def normalize_stem(text: str) -> str:
-    """Expand Math, Physics, Chemistry, Biology, CS and Social Science notation."""
+    """Expand closed domain notations into Vietnamese before number/syllable encoding."""
     has_chem = bool(_RE_CHEM_FORMULA.search(text) or _RE_ION.search(text)) or ("⇌" in text) or ("⇄" in text)
 
-    # 1. Social sciences typography, citations, map scale, history/geography coordinates.
-    text = _RE_CJK_BRACKETS.sub("", text)
+    # 1. Decorative brackets/notes, admin abbreviations, legal docs, citations.
+    text = _RE_DECORATIVE.sub("", text)
+    text = _RE_EMAIL.sub(_expand_email, text)
+    for pattern, repl in _ADMIN_ABBREV:
+        text = pattern.sub(repl, text)
+    text = _RE_LEGAL_DOC.sub(lambda m: f"{m[1]} trên {m[2]} {_DOMAIN_TERMS[m[3]]}", text)
     text = _RE_VERSE_SLASH.sub(", ", text)
     text = _RE_AMPERSAND.sub(" và ", text)
     text = _RE_SECTION.sub(r"mục \1", text)
@@ -349,6 +454,38 @@ def normalize_stem(text: str) -> str:
     text = _RE_PAGE.sub(r"trang \1", text)
     text = _RE_TK.sub("thế kỷ ", text)
     text = _RE_MAP_SCALE.sub(r"1 chia \1", text)
+
+    # 2. Digital life: intl phone, versions, aspect ratios, 24/7, 5G/4K/3D, diameter, music.
+    text = _RE_INTL_PHONE.sub(
+        lambda m: "cộng " + " ".join(_DIGITS[int(c)] for c in m[1]) + ", " + ", ".join(
+            " ".join(_DIGITS[int(c)] for c in g) for g in re.split(r"[\s.-]+", m[2].strip())
+        ),
+        text,
+    )
+    text = _RE_VER_V.sub(lambda m: "phiên bản " + " chấm ".join(m[1].split(".")), text)
+    text = _RE_VER_BARE.sub(lambda m: " chấm ".join(m[1].split(".")), text)
+    text = _RE_ASPECT_CTX.sub(r"\1\2 chia \3", text)
+    text = _RE_ASPECT_BARE.sub(lambda m: m[1].replace(":", " chia "), text)
+    text = _RE_ASPECT_CHAIN.sub(r"\1\2 chia \3", text)
+    text = _RE_24_7.sub("24 trên 7", text)
+    text = _RE_TECH_GEN.sub(r"\1 gờ", text)
+    text = _RE_TECH_RES.sub(r"\1 ca", text)
+    text = _RE_TECH_DIM.sub(r"\1 đê", text)
+    text = _RE_DIAMETER.sub(r"phi \1", text)
+    text = _RE_SOLFEGE_ACC.sub(lambda m: f"{_SOLFEGE[m[1].lower()]} {_MATH_SYMBOLS[m[2]]}", text)
+    text = _RE_NOTE_ACC.sub(lambda m: f"{_VI_LETTER[m[1].lower()]} {_MATH_SYMBOLS[m[2]]}", text)
+
+    # 3. Finance: prefix/suffix currencies & colloquial shorthand (50k, 15tr, 2tr5).
+    text = _RE_PRE_CUR.sub(lambda m: f"{m[2]} {_PREFIX_CURRENCY[m[1]]}", text)
+    text = _RE_SUF_CUR.sub(lambda m: f"{m[1]} {_SUFFIX_CURRENCY[m[2].lower()]}", text)
+    text = _RE_SHORTHAND_TR_HALF.sub(
+        lambda m: f"{m[1]} triệu " + ("rưỡi" if m[2] == "5" else m[2]),
+        text,
+    )
+    text = _RE_SHORTHAND_TR.sub(r"\1 triệu", text)
+    text = _RE_SHORTHAND_K.sub(r"\1 nghìn", text)
+
+    # 4. Geography DMS coordinates & bare DMS angles.
     text = _RE_COORD.sub(
         lambda m: f"{int(m[1])} độ {int(m[2])} phút" + (f" {int(m[3])} giây" if m[3] else "") + f" {_COMPASS[m[4]]}",
         text,
@@ -359,7 +496,7 @@ def normalize_stem(text: str) -> str:
         text,
     )
 
-    # 2. Computer Science tokens & multi-char operators.
+    # 5. Computer Science tokens & multi-char operators.
     cs_map = {"C++": "xê cộng cộng", "C#": "xê thăng", "F#": "ép thăng", ".NET": "đót nét"}
     text = _RE_CS_LANG.sub(lambda m: f" {cs_map[m[1]]} ", text)
     text = _RE_HEX.sub(
@@ -373,7 +510,7 @@ def normalize_stem(text: str) -> str:
     }
     text = _RE_CS_OP.sub(lambda m: cs_op_map[m[1]], text)
 
-    # 3. Units with dots/exponents, blood pressure, temperatures, degrees, magnification.
+    # 6. Units with dots/exponents, blood pressure, temperatures, degrees, magnification.
     text = _RE_BP.sub(r"\1 trên \2 mi li mét thủy ngân", text)
     text = _RE_TEMP_UNI.sub(lambda m: f"{m[1]} độ {'xê' if m[2] == '℃' else 'ép'}", text)
     text = _RE_TEMP.sub(lambda m: f"{m[1]} độ {'xê' if m[2] == 'C' else 'ép'}", text)
@@ -382,7 +519,7 @@ def normalize_stem(text: str) -> str:
     text = _RE_BARE_COMP_UNIT.sub(lambda m: f" {_COMPOUND_DOT_SUP_UNITS[m[1]]} ", text)
     text = _RE_MAG.sub(r"\1 lần", text)
 
-    # 4. Chemistry hydrates, ions, subscript formulas and unambiguous plain formulas.
+    # 7. Chemistry hydrates, ions, subscript formulas and unambiguous plain formulas.
     text = _RE_HYDRATE.sub(
         lambda m: f" {_spell_chem_group(m[1])} ngậm " + (f"{m[2]} " if m[2] else "") + "hát hai ô ",
         text,
@@ -404,10 +541,10 @@ def normalize_stem(text: str) -> str:
         text = _RE_CHEM_ARROW.sub(arrow_word, text)
     text = _RE_GAS_PPT.sub(lambda m: " bay hơi " if m[1] == "↑" else " kết tủa ", text)
 
-    # 5. Domain standard terms (Biology, Chemistry, CS, History, Geography, Literature).
+    # 8. Domain standard terms (Biology, Chemistry, CS, Finance, Admin, Social Sciences).
     text = _RE_TERMS.sub(lambda m: f" {_DOMAIN_TERMS[m[1]]} ", text)
 
-    # 6. ASCII ^ powers and Unicode exponents, then remaining SI/medical/CS units.
+    # 9. ASCII ^ powers, Unicode exponents, remaining SI/imperial/CS units and short codes (A4, M4).
     text = _RE_ASCII_POW.sub(
         lambda m: (_VI_LETTER[m[1].lower()] if m[1].isalpha() else m[1]) + _expand_power_text(m[2]),
         text,
@@ -416,8 +553,9 @@ def normalize_stem(text: str) -> str:
     text = _RE_SUP_NUM.sub(_expand_sup, text)
     text = _RE_SUP_N.sub(" mũ en ", text)
     text = _RE_UNIT.sub(lambda m: f"{m[1]} {_UNITS_CS[m[2]]}", text)
+    text = _RE_CODE_ALNUM.sub(lambda m: f"{_VI_LETTER[m[1].lower()]} {m[2]}", text)
 
-    # 7. Centered-dot multiplication, Greek letters, Unicode fractions and math operators.
+    # 10. Centered-dot multiplication, Greek letters, Unicode fractions and math operators.
     text = _RE_DOT_MUL.sub(" nhân ", text)
     text = _RE_GREEK.sub(lambda m: f" {_GREEK[m[1]]} ", text)
     text = _RE_FRAC.sub(lambda m: f" {_FRACTIONS[m[1]]} ", text)

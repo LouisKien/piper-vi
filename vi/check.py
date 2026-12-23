@@ -108,6 +108,13 @@ class VietnameseTests(unittest.TestCase):
         self.assertEqual(ph("208 TCN, TK XIX, Hoàng đế Louis XIV"), ph("hai trăm linh tám trước công nguyên, thế kỷ mười chín, Hoàng đế Louis mười bốn"))
         self.assertEqual(ph("21°02′B, 105°51′Đ, 1:100.000, 35‰"), ph("hai mươi mốt độ hai phút bắc, một trăm linh năm độ năm mươi mốt phút đông, một chia một trăm nghìn, ba mươi lăm phần nghìn"))
         self.assertEqual(ph("NXB Văn học, tr. 45, § 2"), ph("nhà xuất bản Văn học, trang bốn mươi lăm, mục hai"))
+        self.assertEqual(ph("1.250.000đ, $50, 50k, 2tr5"), ph("một triệu hai trăm năm mươi nghìn đồng, năm mươi đô la, năm mươi nghìn, hai triệu rưỡi"))
+        self.assertEqual(ph("VN-Index, P/E, TNHH, CTCP"), ph("vê en in đếch, pê trên e, trách nhiệm hữu hạn, công ty cổ phần"))
+        self.assertEqual(ph("PGS.TS An, TP.HCM, Q.1, 100/2019/NĐ-CP"), ph("phó giáo sư tiến sĩ An, thành phố hồ chí minh, quận một, một trăm trên hai nghìn không trăm mười chín nghị định chính phủ"))
+        self.assertEqual(ph("27 inch, 350 Nm, 250 HP, Ø12, 6,5 L/100km"), ph("hai mươi bảy in, ba trăm năm mươi niu tơn mét, hai trăm năm mươi mã lực, phi mười hai, sáu phẩy năm lít trên một trăm ki lô mét"))
+        self.assertEqual(ph("v1.9.2, 5G, 4K, 300 K, 5g, 16:9 và 16:10, 24/7"), ph("phiên bản một chấm chín chấm hai, năm gờ, bốn ca, ba trăm ken vin, năm gam, mười sáu chia chín và mười sáu chia mười, hai mươi bốn trên bảy"))
+        self.assertEqual(ph("+84 912 345 678, 10-20°C"), ph("cộng tám bốn, chín một hai, ba bốn năm, sáu bảy tám, mười đến hai mươi độ xê"))
+        self.assertEqual(ph("Đô♯, Si♭, Fa♮ ♪♫"), ph("Đô thăng, Si giáng, pha bình"))
 
     def test_custom_names(self):
         with tempfile.TemporaryDirectory() as directory:
