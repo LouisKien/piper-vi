@@ -38,6 +38,34 @@ _TLD_READ = {
     "vn": "vê en", "com": "com", "net": "nét", "org": "o rờ gờ",
     "edu": "e đu", "gov": "gờ ô vê", "io": "ai ô", "ai": "ây ai", "dev": "đép",
 }
+_LATEX_CMDS = {
+    "times": "nhân", "cdot": "nhân", "div": "chia",
+    "pm": "cộng trừ", "mp": "trừ cộng",
+    "approx": "xấp xỉ", "neq": "khác", "ne": "khác",
+    "leq": "nhỏ hơn hoặc bằng", "le": "nhỏ hơn hoặc bằng",
+    "geq": "lớn hơn hoặc bằng", "ge": "lớn hơn hoặc bằng",
+    "equiv": "tương đương", "propto": "tỉ lệ thuận với", "infty": "vô cực",
+    "sum": "tổng", "prod": "tích", "int": "tích phân",
+    "partial": "đạo hàm riêng", "nabla": "na bờ la",
+    "in": "thuộc", "notin": "không thuộc",
+    "subset": "là tập con của", "subseteq": "là tập con của",
+    "cup": "hợp", "cap": "giao", "emptyset": "tập rỗng",
+    "forall": "với mọi", "exists": "tồn tại",
+    "Rightarrow": "suy ra", "Leftrightarrow": "tương đương",
+    "rightarrow": "suy ra", "to": "suy ra",
+    "perp": "vuông góc với", "parallel": "song song với",
+    "angle": "góc", "degree": "độ", "circ": "độ",
+    "land": "và", "lor": "hoặc", "neg": "phủ định",
+    "therefore": "suy ra", "because": "vì",
+    "alpha": "an pha", "beta": "bê ta", "gamma": "gam ma", "delta": "đen ta",
+    "Delta": "đen ta", "epsilon": "ép xi lon", "varepsilon": "ép xi lon",
+    "zeta": "dê ta", "eta": "ê ta", "theta": "thê ta", "vartheta": "thê ta",
+    "iota": "i ô ta", "kappa": "cáp pa", "lambda": "lam đa", "Lambda": "lam đa",
+    "mu": "mi uy", "nu": "nuy", "xi": "xi", "pi": "pi", "Pi": "pi",
+    "rho": "rô", "sigma": "xích ma", "Sigma": "xích ma", "tau": "tau",
+    "upsilon": "úp xi lon", "phi": "phi", "varphi": "phi", "Phi": "phi",
+    "chi": "khi", "psi": "pờ xi", "Psi": "pờ xi", "omega": "ô mê ga", "Omega": "ô mê ga",
+}
 
 # 24 Greek letters (lower & upper). μ/Ω are disambiguated when used as SI units.
 _GREEK = {
@@ -306,8 +334,28 @@ _SUF_CUR_ALT = "|".join(re.escape(k) for k in sorted(_SUFFIX_CURRENCY, key=len, 
 
 # Typography, music notes, citations, legal doc numbers
 _RE_DECORATIVE = re.compile(r"[《》〈〉「」【】♩♪♫♬]")
-_RE_VERSE_SLASH = re.compile(r"\s+/\s+")
-_RE_AMPERSAND = re.compile(r"\s+&\s+")
+_RE_MD_HEADING = re.compile(r"(?m)^\s*#{1,6}\s+")
+_RE_MD_BULLET = re.compile(r"(?m)^\s*[-*•]\s+")
+_RE_MD_LINK = re.compile(r"\[([^\[\]]{1,200})\]\(https?://[^)\s]{1,500}\)")
+_RE_URL = re.compile(
+    r"https?://(?:www\.)?([A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,5})(?::\d{1,5})?(?:/[^\s<>)\"']{0,500})?"
+)
+_RE_MD_CODE = re.compile(r"`([^`\n]{1,200})`")
+_RE_MD_BOLD = re.compile(r"\*\*([^*\n]{1,200})\*\*")
+_RE_MD_ITALIC = re.compile(r"(?<!\w)\*([^*\s][^*\n]{0,198}?)\*(?!\w)")
+_RE_LATEX_DOLLAR = re.compile(r"\$([^$\n]{1,200}(?:\\|\^\{)[^$\n]{0,200})\$")
+_RE_LATEX_DELIM = re.compile(r"\\[\(\)\[\]]")
+_RE_LATEX_TEXT = re.compile(r"\\(?:text|mathrm|mathbf|mathit)\{([^{}]{1,80})\}")
+_RE_LATEX_DEG = re.compile(r"\^\s*\{?\s*\\(?:circ|degree)\s*\}?")
+_RE_LATEX_POW = re.compile(r"\^\{(-?\d{1,6}|n)\}")
+_RE_LATEX_SQRT_N = re.compile(r"\\sqrt\[([34])\]\{([^{}]{1,64})\}")
+_RE_LATEX_SQRT = re.compile(r"\\sqrt\{([^{}]{1,64})\}")
+_RE_LATEX_FRAC = re.compile(r"\\frac\{([^{}]{1,64})\}\{([^{}]{1,64})\}")
+_LATEX_ALT = "|".join(sorted(_LATEX_CMDS, key=len, reverse=True))
+_RE_LATEX_CMD = re.compile(rf"\\({_LATEX_ALT})(?![A-Za-z])")
+_RE_LATEX_ESC = re.compile(r"\\([%&])")
+_RE_VERSE_SLASH = re.compile(r"[ \t]{1,8}/[ \t]{1,8}")
+_RE_AMPERSAND = re.compile(r"[ \t]{1,8}&[ \t]{1,8}")
 _RE_SECTION = re.compile(r"§\s*(\d+)")
 _RE_NUMERO = re.compile(r"№\s*(\d+)")
 _RE_PAGE = re.compile(r"(?i)\btr\.\s*(\d+)")
@@ -356,7 +404,7 @@ _STEM_TRIGGER_CHARS = "".join(
         + "".join(_GREEK)
         + "".join(_FRACTIONS)
         + "".join(_MATH_SYMBOLS)
-        + "°℃℉♩♪♫♬Ø§№&/@^+=<>·⋅→↑↓#|《》〈〉「」【】¹²³⁰⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉⁺⁻ⁿ"
+        + "°℃℉♩♪♫♬Ø§№&/@^+=<>·⋅→↑↓#|\\`*-•[《》〈〉「」【】¹²³⁰⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉⁺⁻ⁿ"
     )
 )
 _RE_HAS_STEM_CHAR = re.compile(
@@ -401,7 +449,7 @@ _RE_PHONE_SEP = re.compile(r"[\s.-]+")
 _RE_PLAIN_CHEM = re.compile(rf"(?<![\w\u0300-\u036f])({_PLAIN_CHEM_ALT})(?![\w\u0300-\u036f])")
 _RE_CHEM_PART = re.compile(r"\(([A-Z][A-Za-z₀-₉]*)\)([₀-₉]*)|([A-Z][a-z]?)([₀-₉]*)")
 _RE_VAR_SUB = re.compile(r"(?<![A-Za-zÀ-ỹđ])([A-Za-z])([₀-₉]+)(?![A-Za-zÀ-ỹđ])")
-_RE_CHEM_ARROW = re.compile(r"\s*→\s*")
+_RE_CHEM_ARROW = re.compile(r"[ \t]{0,8}→[ \t]{0,8}")
 _RE_GAS_PPT = re.compile(r"([↑↓])")
 
 # Units, temps, degrees, magnification, exponents
@@ -483,6 +531,33 @@ def _expand_email(m: re.Match[str]) -> str:
     return f"{user} a còng {dom}"
 
 
+def _expand_url(m: re.Match[str]) -> str:
+    raw = m[0]
+    trail = ""
+    while raw and raw[-1] in ".,;:!?":
+        trail = raw[-1] + trail
+        raw = raw[:-1]
+    domain = m[1].rstrip(".,;:!?")
+    spoken = " chấm ".join(_TLD_READ.get(p.lower(), p) for p in domain.split("."))
+    return f"liên kết {spoken}{trail}"
+
+
+def _expand_latex(text: str) -> str:
+    text = _RE_LATEX_DOLLAR.sub(r" \1 ", text)
+    text = _RE_LATEX_DELIM.sub(" ", text)
+    text = _RE_LATEX_TEXT.sub(r" \1 ", text)
+    text = _RE_LATEX_DEG.sub(" độ ", text)
+    text = _RE_LATEX_POW.sub(r"^\1", text)
+    text = _RE_LATEX_SQRT_N.sub(
+        lambda m: f" căn bậc {'ba' if m[1] == '3' else 'bốn'} của {m[2]} ", text
+    )
+    text = _RE_LATEX_SQRT.sub(r" căn bậc hai của \1 ", text)
+    text = _RE_LATEX_FRAC.sub(r" \1 phần \2 ", text)
+    text = _RE_LATEX_CMD.sub(lambda m: f" {_LATEX_CMDS[m[1]]} ", text)
+    text = _RE_LATEX_ESC.sub(lambda m: " và " if m[1] == "&" else "%", text)
+    return text
+
+
 def normalize_stem(text: str) -> str:
     """Expand closed domain notations into Vietnamese before number/syllable encoding."""
     has_digit = bool(_RE_HAS_DIGIT.search(text))
@@ -490,6 +565,24 @@ def normalize_stem(text: str) -> str:
     has_upper = bool(_RE_HAS_UPPER_CODE.search(text))
     if not (has_digit or has_stem or has_upper):
         return text
+
+    # 0. Markdown formatting, links, bare URLs and common LaTeX math expressions.
+    if has_stem:
+        if "\\" in text or "^{" in text:
+            text = _expand_latex(text)
+        if "[" in text and "http" in text:
+            text = _RE_MD_LINK.sub(r"\1", text)
+        if "http://" in text or "https://" in text:
+            text = _RE_URL.sub(_expand_url, text)
+        if "#" in text:
+            text = _RE_MD_HEADING.sub("", text)
+        if "-" in text or "*" in text or "•" in text:
+            text = _RE_MD_BULLET.sub("", text)
+        if "`" in text:
+            text = _RE_MD_CODE.sub(r"\1", text)
+        if "*" in text:
+            text = _RE_MD_BOLD.sub(r"\1", text)
+            text = _RE_MD_ITALIC.sub(r"\1", text)
 
     has_chem = ("⇌" in text) or ("⇄" in text) or any(c in _SUB_CHARS for c in text) or ("⁺" in text) or ("⁻" in text)
 

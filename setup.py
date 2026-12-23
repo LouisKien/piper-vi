@@ -116,6 +116,9 @@ setup(
         "http": [
             "flask>=3,<4",
         ],
+        "vi": [
+            "cmudict>=1.1,<2",
+        ],
         "alignment": [
             "onnx>=1,<2",
         ],

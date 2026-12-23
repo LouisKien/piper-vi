@@ -1,8 +1,10 @@
 """Flask web server with HTTP API for Piper."""
 
 import argparse
+import hmac
 import json
 import logging
+import os
 import tempfile
 import threading
 import time
@@ -20,8 +22,8 @@ from .voice import _with_sentence_silence
 _LOGGER = logging.getLogger()
 
 
-def main() -> None:
-    """Run HTTP server."""
+def build_arg_parser() -> argparse.ArgumentParser:
+    """Build argument parser for the HTTP server."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default="127.0.0.1", help="HTTP server host")
     parser.add_argument("--port", type=int, default=5000, help="HTTP server port")
@@ -83,10 +85,20 @@ def main() -> None:
     parser.add_argument("--single-voice", action="store_true", help="Disable switching and downloads")
     parser.add_argument("--threads", type=int, help="ONNX intra-op threads")
     parser.add_argument("--no-cpu-arena", action="store_true")
+    parser.add_argument("--no-normalize", action="store_true", help="Don't normalize audio")
     parser.add_argument("--lexicon", type=Path, help="Vietnamese JSON pronunciation dictionary")
     parser.add_argument("--strict-vi", default=None, action="store_true")
-    args = parser.parse_args()
-    logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO)
+    parser.add_argument(
+        "--api-key",
+        default=None,
+        help="Optional Bearer token required on API routes (or set PIPER_API_KEY)",
+    )
+    return parser
+
+
+def create_app(args: argparse.Namespace) -> Flask:
+    """Create a configured Flask WSGI application."""
+    api_key: Optional[str] = args.api_key if args.api_key is not None else os.getenv("PIPER_API_KEY")
 
     if not args.data_dir:
         # Not a default of the argument: "append" would add to it, so the
@@ -139,6 +151,14 @@ def main() -> None:
 
     app.config["MAX_CONTENT_LENGTH"] = 65536
     synthesis_lock = threading.Lock()
+
+    @app.before_request
+    def _require_api_key() -> None:
+        if not api_key or request.path == "/health":
+            return
+        auth = request.headers.get("Authorization", "")
+        if not auth.startswith("Bearer ") or not hmac.compare_digest(auth[7:], api_key):
+            abort(401, "Unauthorized")
 
     # Info about the most recently synthesized utterance (for the web page).
     last_synthesis: Dict[str, Any] = {}
@@ -309,10 +329,15 @@ def main() -> None:
         """
         if args.single_voice:
             abort(403)
-        data = json.loads(request.data)
+        try:
+            data = json.loads(request.data)
+        except (ValueError, TypeError) as exc:
+            abort(400, str(exc))
+        if not isinstance(data, dict):
+            abort(400, "Expected a JSON object")
         model_id = data.get("voice")
         if not model_id:
-            raise ValueError("voice is required")
+            abort(400, "voice is required")
 
         force_redownload = data.get("force_redownload", False)
         return download_voice(model_id, download_dir, force_redownload=force_redownload)
@@ -435,6 +460,7 @@ def main() -> None:
             length_scale=length_scale,
             noise_scale=noise_scale,
             noise_w_scale=noise_w_scale,
+            normalize_audio=not args.no_normalize,
             sentence_silence=sentence_silence,
         )
 
@@ -494,6 +520,37 @@ def main() -> None:
             wav_io.close()
             raise
 
+    return app
+
+
+def create_app_from_env() -> Flask:
+    """WSGI entrypoint configured via PIPER_HTTP_* environment variables."""
+    model = os.getenv("PIPER_HTTP_MODEL")
+    if not model:
+        raise ValueError("PIPER_HTTP_MODEL environment variable is required")
+    argv = ["-m", model]
+    if os.getenv("PIPER_HTTP_SINGLE_VOICE", "1") == "1":
+        argv.append("--single-voice")
+    if threads := os.getenv("PIPER_HTTP_THREADS"):
+        argv.extend(["--threads", threads])
+    if os.getenv("PIPER_HTTP_NO_CPU_ARENA") == "1":
+        argv.append("--no-cpu-arena")
+    if os.getenv("PIPER_HTTP_NO_NORMALIZE") == "1":
+        argv.append("--no-normalize")
+    if lexicon := os.getenv("PIPER_VI_LEXICON"):
+        argv.extend(["--lexicon", lexicon])
+    if os.getenv("PIPER_VI_STRICT") == "1":
+        argv.append("--strict-vi")
+    args = build_arg_parser().parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO)
+    return create_app(args)
+
+
+def main() -> None:
+    """Run HTTP server."""
+    args = build_arg_parser().parse_args()
+    logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO)
+    app = create_app(args)
     app.run(host=args.host, port=args.port)
 
 

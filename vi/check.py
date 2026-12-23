@@ -125,6 +125,13 @@ class VietnameseTests(unittest.TestCase):
         self.assertEqual(ph("5 - 3 = 2, a - b = c, -x + y = 0"), ph("năm trừ ba bằng hai, a trừ bê bằng xê, âm ích cộng i bằng không"))
         self.assertEqual(ph("50% - 60%"), ph("năm mươi phần trăm đến sáu mươi phần trăm"))
         self.assertEqual(ph("CO(NH₂)₂"), ph("xê ô en hát hai hai lần"))
+        # Markdown, URLs and LaTeX math expressions
+        self.assertEqual(ph("## Tiêu đề\n- **Quan trọng** và `mã`"), ph("Tiêu đề\nQuan trọng và mã"))
+        self.assertEqual(ph("Xem [tài liệu](https://github.com/LouisKien/piper-vi)."), ph("Xem tài liệu."))
+        self.assertEqual(ph("Mở https://github.com/LouisKien/piper-vi."), ph("Mở liên kết github chấm com."))
+        self.assertEqual(ph(r"Kết quả $\frac{3}{4} + \sqrt{2} \approx 2,16$."), ph("Kết quả ba phần bốn cộng căn bậc hai của hai xấp xỉ hai phẩy mười sáu."))
+        self.assertEqual(ph(r"Góc $\alpha + \beta = 90^\circ$"), ph("Góc an pha cộng bê ta bằng chín mươi độ"))
+        self.assertEqual(ph(r"$10^{-3} + x^{2}$"), ph("mười mũ âm ba cộng ích bình phương"))
         # Exhaustive invariant: every table entry must pass strict-VI and never be bypassed by fast-path.
         from piper_tts import vietnamese_stem as stem
         strict_ph = PiperVoice(self.voice.session, self.voice.config, strict=True).phonemize
@@ -132,6 +139,7 @@ class VietnameseTests(unittest.TestCase):
             stem._VI_LETTER, stem._COMPASS, stem._PREFIX_CURRENCY, stem._SUFFIX_CURRENCY,
             stem._TLD_READ, stem._SOLFEGE, stem._GREEK, stem._FRACTIONS,
             stem._MATH_SYMBOLS, stem._COMPOUND_DOT_SUP_UNITS, stem._UNITS_CS, stem._DOMAIN_TERMS,
+            stem._LATEX_CMDS,
         ):
             for val in tbl.values():
                 self.assertTrue(strict_ph(val), val)
@@ -296,6 +304,29 @@ class VietnameseTests(unittest.TestCase):
                 with strict_client.post("/synthesize", json={"text": "Zed."}) as r:
                     self.assertEqual(r.status_code, 200)
                 self.assertEqual(strict_client.post("/synthesize", json={"text": "năm 2026"}).status_code, 400)
+        # Verify create_app_from_env WSGI factory, /health and Bearer API key authentication.
+        with patch.dict(
+            os.environ,
+            PIPER_HTTP_MODEL=str(ROOT / "ngoc_huyen_best.onnx"),
+            PIPER_HTTP_SINGLE_VOICE="1",
+            PIPER_API_KEY="secret-token",
+        ):
+            wsgi_app = http_server.create_app_from_env()
+        with wsgi_app.test_client() as authed:
+            self.assertEqual(authed.get("/health").status_code, 200)
+            self.assertEqual(authed.post("/synthesize", json={"text": "Mai về."}).status_code, 401)
+            self.assertEqual(
+                authed.post("/synthesize", json={"text": "Mai về."}, headers={"Authorization": "Bearer wrong"}).status_code,
+                401,
+            )
+            with authed.post("/synthesize", json={"text": "Mai về."}, headers={"Authorization": "Bearer secret-token"}) as r:
+                self.assertEqual(r.status_code, 200)
+                self.assertTrue(r.data.startswith(b"RIFF"))
+        # Verify malformed JSON on /download returns 400 (not 500) when single_voice is disabled.
+        args_open = http_server.build_arg_parser().parse_args(["-m", str(ROOT / "ngoc_huyen_best.onnx")])
+        with http_server.create_app(args_open).test_client() as open_client:
+            self.assertEqual(open_client.post("/download", data=b"{bad json").status_code, 400)
+            self.assertEqual(open_client.post("/download", json={}).status_code, 400)
 
     def test_audio(self):
         with wave.open(str(ROOT / "demo.wav")) as wav:
