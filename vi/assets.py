@@ -27,7 +27,7 @@ def fetch(name, expected):
         path = Path(tmp) / name
         subprocess.run(
             ["curl", "-fSL", "--retry", "3", "--connect-timeout", "20",
-             "--speed-time", "30", "--speed-limit", "1024", "--max-time", "300",
+             "--speed-time", "90", "--speed-limit", "1024", "--max-time", "600",
              BASE + name, "-o", str(path)],
             check=True,
         )
