@@ -343,6 +343,10 @@ class VietnameseTests(unittest.TestCase):
         pcm = render(0, 0)
         self.assertTrue(any(pcm))
         self.assertEqual(pcm, render(0, 0))
+        # Unpunctuated Vietnamese headings receive a terminal '.' during synthesis
+        # so final checked consonants are not clipped.
+        heading_chunk = next(self.voice.synthesize("Ghi chú học tập và tài liệu kỹ thuật", SynthesisConfig(noise_scale=0, noise_w_scale=0)))
+        self.assertEqual(heading_chunk.phonemes[-1], ".")
 
 
 if __name__ == "__main__":

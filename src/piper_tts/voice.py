@@ -536,6 +536,10 @@ class PiperVoice:
 
             if vietnamese and any(ph not in self.config.phoneme_id_map for ph in phonemes):
                 raise ValueError("Missing Vietnamese symbol in the voice ID map")
+            if vietnamese and phonemes[-1] not in (".", ",") and "." in self.config.phoneme_id_map:
+                # Append trained sentence-final period so unpunctuated lines/headings
+                # do not clip final checked consonants (-p/-t/-c/-ch).
+                phonemes = [*phonemes, "."]
             phoneme_ids = self.phonemes_to_ids(phonemes)
             if vietnamese and len(phoneme_ids) > 512:
                 raise ValueError("Vietnamese sentence exceeds 512 phoneme IDs")
