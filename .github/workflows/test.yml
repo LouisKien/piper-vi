@@ -3,6 +3,11 @@ name: Test
 
 on:
   workflow_dispatch:
+    inputs:
+      run_macos:
+        description: "Also run Ngoc Huyen CPU on macOS arm64 (macos-latest)"
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -71,7 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15-intel, windows-2025]
+        os: [ubuntu-24.04, windows-2025]
     env:
       PYTHONUTF8: "1"
       PYTHON: python
@@ -97,3 +102,31 @@ jobs:
           if [[ "$RUNNER_OS" != Windows ]]; then
             "$py" vi/benchmark.py --threads 2 --rounds 1
           fi
+
+  vietnamese_macos:
+    name: Ngoc Huyen CPU / macos-latest
+    if: github.event_name == 'workflow_dispatch' && inputs.run_macos
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+      PYTHON: python
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned assets and render demo
+        run: bash vi/setup.sh
+      - name: Exercise CLI, Python API and local HTTP
+        run: |
+          py=.venv-vi/bin/python
+          "$py" -m pip install "Flask>=3,<4"
+          "$py" -c "from piper_tts import http_server"
+          "$py" vi/check.py
+          "$py" vi/benchmark.py --threads 2 --rounds 1
