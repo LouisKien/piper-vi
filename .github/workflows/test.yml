@@ -71,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26, windows-2025]
+        os: [ubuntu-24.04, macos-latest, windows-2025]
     env:
       PYTHONUTF8: "1"
       PYTHON: python
