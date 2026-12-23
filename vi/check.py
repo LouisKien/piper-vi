@@ -46,6 +46,7 @@ class VietnameseTests(unittest.TestCase):
         for value in _LETTERS.values():
             self.assertTrue(ph(value))
         self.assertEqual(ph("Ai dùng AI?"), ph("ai dùng ây ai?"))
+        self.assertEqual(ph("CEO dùng USB và API"), ph("xi i ô dùng diu ét bi và ây pi ai"))
         self.assertEqual(ph("Mai xem camera."), ph("Mai xem ca mê ra."))
         self.assertEqual(ph("2026"), ph("hai nghìn không trăm hai mươi sáu"))
         self.assertEqual(ph("0912"), ph("không chín một hai"))
@@ -94,7 +95,7 @@ class VietnameseTests(unittest.TestCase):
             with patch.dict(os.environ, PIPER_VI_LEXICON=str(path)):
                 ph = PiperVoice(self.voice.session, self.voice.config).phonemize
                 self.assertEqual(ph("Louis"), ph("lu ích"))
-                self.assertEqual(ph("louis"), ph("lu i"))
+                self.assertNotEqual(ph("louis"), ph("lu ích"))
 
     def test_lexicon_snapshot(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -117,10 +118,15 @@ class VietnameseTests(unittest.TestCase):
             ph("a" * 1025)
         with self.assertRaises(ValueError):
             ph("1" * 1025)
+        with self.assertLogs("piper_tts.phonemize_vietnamese", level="WARNING"):
+            self.assertEqual(ph("xin 你好"), ph("xin"))
+        with self.assertLogs("piper_tts.phonemize_vietnamese", level="WARNING"):
+            self.assertEqual(ph("---"), [])
+        strict_ph = PiperVoice(self.voice.session, self.voice.config, strict=True).phonemize
         with self.assertRaises(ValueError):
-            ph("xin 你好")
+            strict_ph("xin 你好")
         with self.assertRaises(ValueError):
-            ph("...")
+            strict_ph("...")
 
     def test_lazy_input(self):
         def paragraphs():
@@ -143,15 +149,15 @@ class VietnameseTests(unittest.TestCase):
             command = [sys.executable, "-m", "piper_tts", "-m",
                        str(ROOT / "ngoc_huyen_best.onnx"), "-f", str(out), "--threads", "2"]
 
-            def run(text):
-                return subprocess.run(command, input=text, encoding="utf-8", capture_output=True,
+            def run(text, *extra):
+                return subprocess.run([*command, *extra], input=text, encoding="utf-8", capture_output=True,
                                       env=dict(os.environ, PYTHONUTF8="1"), timeout=90)
 
-            for text in ["", "Mai về.\n你好\n", "Xin chào.\n...\n"]:
-                self.assertNotEqual(run(text).returncode, 0)
+            for text, extra in [("", ()), ("...\n", ()), ("Mai về.\n你好\n", ("--strict-vi",)), ("Xin chào.\n...\n", ("--strict-vi",))]:
+                self.assertNotEqual(run(text, *extra).returncode, 0)
                 self.assertEqual(out.read_bytes(), b"previous")
                 self.assertEqual(list(out.parent.iterdir()), [out])
-            result = run("John_Smith")
+            result = run("Xin chào.\n---\nJohn_Smith\n")
             self.assertEqual(result.returncode, 0, result.stderr)
             with wave.open(str(out)) as wav:
                 self.assertGreater(wav.getnframes(), 100)
@@ -186,7 +192,7 @@ class VietnameseTests(unittest.TestCase):
                 ({"text": "Mai về.", "voice": "other"}, 404),
                 ({"text": "mai " * 1025}, 413),
                 ({"text": "Mai về.", "sentence_silence": 1000}, 400),
-                ({"text": "..."}, 400),
+                ({"text": "..."}, 422),
             ]:
                 self.assertEqual(client.post("/synthesize", json=payload).status_code, code)
             with client.post("/synthesize", json={"text": "Mai về."}) as response:
@@ -199,7 +205,7 @@ class VietnameseTests(unittest.TestCase):
             self.assertEqual((wav.getframerate(), wav.getnchannels()), (22050, 1))
             self.assertGreater(wav.getnframes(), 22050)
         cfg = self.voice.config
-        self.assertEqual((cfg.noise_scale, cfg.noise_w_scale, cfg.length_scale), (0.666, 0.8, 1.0))
+        self.assertEqual((cfg.noise_scale, cfg.noise_w_scale, cfg.length_scale), (0.85, 0.95, 0.9))
         def render(noise, noise_w):
             syn = SynthesisConfig(noise_scale=noise, noise_w_scale=noise_w)
             return next(self.voice.synthesize("Bà bảo cơn bão đã qua.", syn)).audio_int16_bytes

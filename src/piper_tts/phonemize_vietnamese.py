@@ -47,35 +47,23 @@ def _syllable(word: str, symbols: Container[str]) -> list[str]:
             onset, rhyme = bare[:n], bare[n:]
             if n and (onset not in _ONSETS or onset not in symbols):
                 continue
+            if onset == "c" and rhyme and rhyme[0] in "eêi":
+                continue
             if ok(rhyme):
                 return ([onset] if onset else []) + [rhyme, tone]
     raise ValueError(f"Unsupported Vietnamese syllable {word!r}. Spell out numbers and foreign words.")
 
 
 # All expansions return *Vietnamese* text. Never change the speaker or ID map.
+# Keep only common loanwords whose Vietnamese reading differs from CMUdict.
 _NAMES = {
-    "camera": "ca mê ra", "video": "vi đi ô", "micro": "mi cờ rô",
+    "camera": "ca mê ra", "micro": "mi cờ rô",
     "vali": "va li", "alo": "a lô", "nilon": "ni lông", "inox": "i nốc",
-    "apple": "áp pồ", "iphone": "ai phôn", "macbook": "mác búc", "pro": "pờ rô",
-    "facebook": "phây búc", "google": "gu gồ", "github": "ghít hắp",
-    "laptop": "láp tóp", "microsoft": "mai cờ rô sốp", "youtube": "du túp",
-    "email": "i meo", "bluetooth": "bờ lu tút", "web": "u ép", "game": "ghêm",
-    "wifi": "quai phai", "internet": "in tơ nét", "software": "sóp que",
-    "london": "luân đôn", "paris": "pa ri", "new": "niu", "york": "oóc",
-    "louis": "lu i", "john": "giôn", "michael": "mai cồ", "james": "giêm",
-    "harry": "ha ri", "potter": "pót tơ", "alice": "a lít", "sarah": "se ra",
-    "sherlock": "sơ lốc", "holmes": "hôm", "smith": "sờ mít",
-    "formalin": "pho ma lin", "bros": "bờ rô", "cccd": "xê xê xê đê",
-    "chatgpt": "chát gi pi ti", "openai": "âu pần ây ai", "wi": "quai", "fi": "phai",
-    "william": "uy li am", "robert": "rô bớt", "thomas": "tô mát",
-    "christopher": "cờ rít tơ phơ", "washington": "oa sinh tơn", "boston": "bót tơn",
-    "smartphone": "sờ mát phôn", "netflix": "nét phờ lích", "python": "pai thờn",
-    "browser": "bờ rao dơ", "android": "an đờ roi", "chicago": "si ca gô",
-    "blue": "bờ lu", "cartoon": "ca tun", "backup": "bách ắp",
-    "coffee": "cà phê", "hotel": "hô ten", "david": "đây vít",
+    "coffee": "cà phê", "email": "i meo", "web": "u ép", "game": "ghêm",
+    "youtube": "du túp",
 }
-_ACRONYMS = {"AI": "ây ai", "CEO": "xi i ô", "IT": "ai ti", "CCCD": "xê xê xê đê",
-             "USB": "diu ét bi", "API": "ây pi ai", "GPS": "gi pi ét"}
+# Only acronyms that collide with Vietnamese words or use Vietnamese letter names.
+_ACRONYMS = {"AI": "ây ai", "CCCD": "xê xê xê đê"}
 _LETTERS = dict(zip("abcdefghijklmnopqrstuvwxyz", (
     "ây", "bi", "xi", "đi", "i", "ép", "gi", "ết", "ai", "giây", "cây", "eo",
     "em", "en", "ô", "pi", "kiu", "a", "ét", "ti", "diu", "vi", "đắp bờ liu",
@@ -301,7 +289,7 @@ def _lexicon(path):
             for k, v in data.items()}
 
 
-def _spell(word):
+def _spell(word: str, strict: bool = False) -> list[str]:
     parts = []
     for char in word:
         if char.isdecimal():
@@ -310,10 +298,14 @@ def _spell(word):
             base = ud.normalize("NFD", char.replace("đ", "d"))[0]
             if base in _LETTERS:
                 parts.extend(_LETTERS[base].split())
-            else:
+            elif strict:
                 raise ValueError(f"Unsupported letter U+{ord(char):04X}. Add a lexicon entry.")
-        else:
+            else:
+                _LOG.warning("Skipping unsupported letter U+%04X in %r", ord(char), word)
+        elif strict:
             raise ValueError(f"Unsupported character U+{ord(char):04X}")
+        else:
+            _LOG.warning("Skipping unsupported character U+%04X in %r", ord(char), word)
     return parts
 
 
@@ -368,12 +360,13 @@ class VietnamesePhonemizer:
             return
         else:
             words = []
-            if word.isascii() and word.isalpha() and not (token.isupper() and len(token) <= 4):
+            acronym = token.isupper() and 2 <= len(token) <= 4 and word.isascii() and word.isalpha()
+            if word.isascii() and word.isalpha() and not acronym:
                 words = _approximate(word, self.symbols)
             if not words:
-                if not word.isdecimal():
+                if not word.isdecimal() and not acronym:
                     _LOG.warning("Spelling unrecognized token %r", token)
-                words = _spell(word)
+                words = _spell(word, strict=self.strict)
         for part in words:
             yield self._encode(part) or _syllable(part, self.symbols)
 
@@ -444,7 +437,9 @@ class VietnamesePhonemizer:
         if tokens:
             yield tokens
         if not have_speech and text.strip():
-            raise ValueError("Vietnamese input contains no speakable words")
+            if self.strict:
+                raise ValueError("Vietnamese input contains no speakable words")
+            _LOG.warning("Skipping non-speakable input %r", text.strip()[:40])
 
     def phonemize(self, text: str) -> list[list[str]]:
         return list(self.iter_sentences(text))

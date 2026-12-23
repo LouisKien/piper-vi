@@ -39,7 +39,7 @@ def install():
     cfg = {
         "audio": {"sample_rate": 22050}, "espeak": {"voice": "vi"},
         "phoneme_type": "vietnamese", "num_symbols": 256, "num_speakers": 1,
-        "inference": {"noise_scale": 0.666, "noise_w": 0.8, "length_scale": 1.0},
+        "inference": {"noise_scale": 0.85, "noise_w": 0.95, "length_scale": 0.9},
         "phoneme_id_map": json.loads((ROOT / "phoneme_map.json").read_text("utf8")),
     }
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:

@@ -30,7 +30,7 @@ afplay .voices/mix.wav
 
 - Từ điển riêng dùng JSON UTF-8, phân biệt hoa thường, mỗi khóa một từ, mỗi giá trị là các tiếng Việt hợp lệ cách nhau bằng dấu cách. Đặt biến môi trường trước khi khởi tạo worker. Khởi động lại worker nếu sửa file. Giữ một bản từ điển cố định cho cả truyện.
 - Sau từ điển riêng, engine áp dụng tên và viết tắt thông dụng, ưu tiên âm tiết tiếng Việt, rồi xấp xỉ phát âm theo CMUdict nếu có. Ví dụ AI đọc “ây ai”, còn Ai vẫn đọc “ai”. Nếu tên tiếng Anh trùng âm Việt như Long, thêm vào từ điển theo ngữ cảnh. Với cụm từ nhiều tiếng hoặc từ ghép có gạch nối, chuẩn hóa cả cụm trong pipeline trước.
-- Từ lạ chưa tra được sẽ đánh vần và ghi cảnh báo. Số, ngày, giờ, phần trăm và số La Mã cơ bản được tự động đọc tiếng Việt (số bắt đầu bằng `0` như số điện thoại vẫn đọc từng chữ số). Một số ký hiệu bị bỏ qua kèm cảnh báo. Chữ không hỗ trợ sẽ báo lỗi. Hãy chuẩn hóa đơn vị chuyên biệt, viết tắt, URL và văn bản ngoài tiếng Anh/Việt trong pipeline. Cách đọc tiếng Anh là gần đúng, nên nghe thử tên lặp lại nhiều và ghi đè khi cần.
+- Từ lạ chưa tra được sẽ đánh vần và ghi cảnh báo. Số, ngày, giờ, phần trăm và số La Mã cơ bản được tự động đọc tiếng Việt (số bắt đầu bằng `0` như số điện thoại vẫn đọc từng chữ số). Ký hiệu, chữ ngoài hệ Latin và dòng chỉ gồm dấu phân cách (`---`, `...`) sẽ được bỏ qua kèm cảnh báo ở chế độ thường (chỉ báo lỗi khi bật `PIPER_VI_STRICT=1` / `--strict-vi`). Hãy chuẩn hóa đơn vị chuyên biệt, viết tắt, URL và văn bản ngoài tiếng Anh/Việt trong pipeline. Cách đọc tiếng Anh là gần đúng, nên nghe thử tên lặp lại nhiều và ghi đè khi cần.
 - Đặt `PIPER_VI_STRICT=1` để chỉ chấp nhận từ điển riêng và âm tiết Việt, báo lỗi khi không mã hóa được. Chạy kiểm thử mặc định với cả hai biến chưa đặt. Gỡ bằng `unset PIPER_VI_STRICT PIPER_VI_LEXICON`.
 
 ## Gọi từ pipeline qua CLI
@@ -62,7 +62,7 @@ for chunk in voice.synthesize("Cô lặng lẽ đứng dậy.", cfg):
     pcm = chunk.audio_int16_bytes
 ```
 
-- Mặc định dùng cấu hình gốc của model (`noise_scale=0.666`, `noise_w_scale=0.8`, `length_scale=1.0`) để giữ nhịp đọc tự nhiên. Muốn kiểm tra khả năng tái tạo cùng câu, đặt `noise_scale=0.0` và `noise_w_scale=0.0` (hoặc `--noise-scale 0 --noise-w-scale 0`). Không đảm bảo PCM giống từng byte giữa các nền tảng. Giữ cùng commit, model, môi trường và cách chia đoạn cho cả cuốn.
+- Mặc định dùng `noise_scale=0.85`, `noise_w_scale=0.95`, `length_scale=0.9` để giữ nhịp đọc tự nhiên, biểu cảm và gọn âm. Muốn kiểm tra khả năng tái tạo cùng câu, đặt `noise_scale=0.0` và `noise_w_scale=0.0` (hoặc `--noise-scale 0 --noise-w-scale 0`). Không đảm bảo PCM giống từng byte giữa các nền tảng. Giữ cùng commit, model, môi trường và cách chia đoạn cho cả cuốn.
 - Backend tái dựng từ bảng ID của model. Mỗi âm tiết gồm âm đầu nếu có, vần và thanh. Dùng Unicode để tách dấu. Đây là cách tái dựng thử nghiệm, chưa có bộ phiên âm gốc để đối chiếu. Không dùng file JSON eSpeak tiếng Anh đi kèm bản Best. Giữ các cấu hình eSpeak thông thường cho Original và Mix.
 - Dấu kết câu và xuống dòng tách lượt tổng hợp. Ưu tiên ngắt ở dấu phẩy sau 25 tiếng; khi câu dài không có dấu phẩy vượt 50 tiếng sẽ lùi về liên từ gần nhất trước khi cắt cứng ở 50 tiếng. Với sách dài, gửi từng đoạn để giới hạn bộ nhớ. Mục từ tự đặt không hợp lệ sẽ báo ValueError. Dùng voice.phonemize(text) để kiểm tra trước.
 - Kiểu âm vị này dùng Python. Torch inference và bước chuẩn bị training có dispatch VI, cần bảng ID tương thích qua `--data.phonemes_path` khi chuẩn bị dữ liệu và cache mới khi đổi từ điển. Chưa xác nhận huấn luyện trọn chu kỳ. libpiper C++ trả về null nếu nạp kiểu vietnamese.
@@ -83,7 +83,7 @@ with open("chapter.txt", encoding="utf-8-sig") as lines, open("chapter.pcm", "wb
 
 - Đưa từng dòng hoàn chỉnh. `synthesize_stream` thêm khoảng nghỉ giữa các đoạn, còn `synthesize` trả từng đoạn không thêm nghỉ. `phonemize` vẫn trả danh sách. Tránh gom toàn bộ audio hoặc danh sách âm vị trong RAM.
 - CLI `-f chapter.wav` ghi tạm cùng thư mục, kiểm tra WAV rồi thay thế khi thành công. Khi dùng `--output-dir`, mỗi file được bảo vệ riêng. Một dòng lỗi không hoàn tác các file trước. PCM, stdout và API ghi vào stream có thể đã gửi một phần khi gặp lỗi. Pipeline chỉ nên công bố chương sau khi đọc hết stream thành công.
-- Tách WAV theo chương để tránh trần RIFF 4 GiB (khoảng 27 giờ ở 22.050 Hz mono 16 bit). Backend VI tách `John_Smith` thành hai từ nếu không có mục ghi đè. Từ trên 1.024 ký tự, đoạn vượt 512 ID, chữ không thể đánh vần hay dòng chỉ gồm dấu câu đều báo lỗi. CLI VI trả mã khác 0 khi không có âm thanh. Dòng trắng được bỏ qua.
+- Tách WAV theo chương để tránh trần RIFF 4 GiB (khoảng 27 giờ ở 22.050 Hz mono 16 bit). Backend VI tách `John_Smith` thành hai từ nếu không có mục ghi đè. Từ trên 1.024 ký tự hoặc đoạn vượt 512 ID sẽ báo lỗi; ở chế độ thường, dòng trắng, dòng phân cách (`---`, `...`) và ký tự ngoài hệ Latin được bỏ qua kèm cảnh báo, còn `--strict-vi` sẽ báo lỗi ngay. CLI VI trả mã khác 0 khi toàn bộ đầu vào không tạo ra âm thanh.
 - Lưu commit, phiên bản thư viện, SHA-256 của ONNX, JSON, từ điển và cấu hình đọc cùng manifest của pipeline. Trên Mac dùng `git rev-parse HEAD`, `.venv-vi/bin/python -m pip freeze` và `shasum -a 256 .voices/ngoc_huyen_best.onnx{,.json} .voices/names.json` (bỏ tên file cuối nếu không dùng). Nếu đổi phiên bản giữa cuốn, đối chiếu một đoạn cố định trước khi tiếp tục.
 
 ### Tốc độ và bộ nhớ
