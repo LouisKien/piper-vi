@@ -115,6 +115,14 @@ class VietnameseTests(unittest.TestCase):
         self.assertEqual(ph("v1.9.2, 5G, 4K, 300 K, 5g, 16:9 và 16:10, 24/7"), ph("phiên bản một chấm chín chấm hai, năm gờ, bốn ca, ba trăm ken vin, năm gam, mười sáu chia chín và mười sáu chia mười, hai mươi bốn trên bảy"))
         self.assertEqual(ph("+84 912 345 678, 10-20°C"), ph("cộng tám bốn, chín một hai, ba bốn năm, sáu bảy tám, mười đến hai mươi độ xê"))
         self.assertEqual(ph("Đô♯, Si♭, Fa♮ ♪♫"), ph("Đô thăng, Si giáng, pha bình"))
+        # Edge-case guards: labels vs units, million ranges, US currency commas, ISO dates/seconds, ASCII math subtraction, chemistry state
+        self.assertEqual(ph("Lớp 12A và 10B, phòng 5 H, khu 3 F"), ph("Lớp mười hai a và mười bê, phòng năm hát, khu ba ép"))
+        self.assertEqual(ph("1.000.000-2.000.000đ"), ph("một triệu đến hai triệu đồng"))
+        self.assertEqual(ph("$1,500 và $2,500,000"), ph("một nghìn năm trăm đô la và hai triệu năm trăm nghìn đô la"))
+        self.assertEqual(ph("ngày 2026-05-12 lúc 08:30:45"), ph("ngày mười hai tháng năm năm hai nghìn không trăm hai mươi sáu lúc tám giờ ba mươi phút bốn mươi lăm giây"))
+        self.assertEqual(ph("5 - 3 = 2, a - b = c, -x + y = 0"), ph("năm trừ ba bằng hai, a trừ bê bằng xê, âm ích cộng i bằng không"))
+        self.assertEqual(ph("50% - 60%"), ph("năm mươi phần trăm đến sáu mươi phần trăm"))
+        self.assertEqual(ph("CO(NH₂)₂"), ph("xê ô en hát hai hai lần"))
 
     def test_custom_names(self):
         with tempfile.TemporaryDirectory() as directory:

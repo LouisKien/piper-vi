@@ -286,7 +286,8 @@ _ADMIN_ABBREV = [
 ]
 
 _NUM = r"-?\d+(?:[.,]\d+)?"
-_GROUPED_NUM = r"\d{1,3}(?:\.\d{3})+|\d+(?:[.,]\d+)?"
+_GROUPED_NUM = r"\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d+(?:[.,]\d+)?"
+_RE_COMMA_THOUS = re.compile(r"\d{1,3}(?:,\d{3})+")
 _COMP_ALT = "|".join(re.escape(k) for k in sorted(_COMPOUND_DOT_SUP_UNITS, key=len, reverse=True))
 _UNIT_ALT = "|".join(re.escape(k) for k in sorted(_UNITS_CS, key=len, reverse=True))
 _TERM_ALT = "|".join(re.escape(k) for k in sorted(_DOMAIN_TERMS, key=len, reverse=True))
@@ -323,6 +324,26 @@ _RE_DIAMETER = re.compile(r"Ø\s*(\d+(?:[.,]\d+)?)")
 _SOLFEGE = {"do": "đô", "re": "rê", "mi": "mi", "fa": "pha", "sol": "son", "la": "la", "si": "si"}
 _RE_SOLFEGE_ACC = re.compile(r"(?i)(?<![A-Za-zÀ-ỹđ])(do|re|mi|fa|sol|la|si)([♯♭♮])")
 _RE_NOTE_ACC = re.compile(r"(?<![A-Za-zÀ-ỹđ])([A-G])([♯♭♮])")
+_RE_VI_LABEL = re.compile(
+    r"(?i)\b(lớp|phòng|tầng|khu|tòa|số|nhà|cổng|cửa|lô|ghế|bàn|dãy|hạng|loại|nhóm|tổ|đội|câu|bài|đề|mã|hẻm|ngõ|khối)(\s+)(\d{1,4})\s*([A-Z])(?![\w\u0300-\u036f])"
+)
+_RE_VI_LABEL_CHAIN = re.compile(
+    r"(?i)(\b(?:lớp|phòng|tầng|khu|tòa|số|nhà|cổng|cửa|lô|ghế|bàn|dãy|hạng|loại|nhóm|tổ|đội|câu|bài|đề|mã|hẻm|ngõ|khối)\s+\d{1,4}\s+[a-zà-ỹđ]+\s+(?:và|hoặc|hay)\s+)(\d{1,4})\s*([A-Z])(?![\w\u0300-\u036f])"
+)
+_RE_ASCII_SUB_VAR = re.compile(r"(?<![A-Za-zÀ-ỹđ])([a-zA-Z])\s+-\s+([a-zA-Z])(?![A-Za-zÀ-ỹđ])")
+_RE_ASCII_SUB_NUM = re.compile(r"(?<=\d)\s+-\s+(?=\d)")
+_RE_UNARY_NEG_VAR = re.compile(
+    r"(?<![A-Za-zÀ-ỹđ\d])-([a-zA-Z])(?=\s+(?:cộng|trừ|nhân|chia|bằng|khác|nhỏ hơn|lớn hơn))"
+)
+
+# Fast-path pre-checks so plain Vietnamese prose skips STEM/unit regexes.
+_RE_HAS_DIGIT = re.compile(r"[0-9⁰-⁹₀-₉]")
+_RE_HAS_STEM_CHAR = re.compile(
+    r"[$€£¥₩฿°℃℉±∓×÷−≈≠≤≥≡≅∼∝∞√∛∜∑∏∫∬∭∮∂∇∈∉⊂⊆⊄⊃⊇∪∩∅∀∃∄⇒⇔∴∵∧∨¬⊥∥∠∟△‰ħ⇌⇄ℕℤℚℝℂ♂♀©♯♭♮♩♪♫♬Ø§№&/@^+=<>·⋅→↑↓#\\|《》〈〉「」【】α-ωΑ-Ωϵϑµςϕ½-⅞⁰-⁹₀-₉⁺⁻ⁿ]"
+)
+_RE_HAS_UPPER_CODE = re.compile(
+    r"[A-ZÀ-ỸĐ]{2,}|[A-ZÀ-ỸĐ][a-z]?\.(?:\s|\d)|(?:^|[\s(])(?:pH|pKa|pOH|mRNA|tRNA|rRNA|siRNA|miRNA|cDNA|cAMP|macOS|iOS|tk\.)|\btr\.\s*\d|\bO\("
+)
 
 # Finance: prefix/suffix currencies & colloquial Vietnamese money (50k, 15tr, 2tr5)
 _RE_PRE_CUR = re.compile(rf"([$€£¥₩฿])\s*({_GROUPED_NUM})(?![\w\u0300-\u036f])")
@@ -344,16 +365,16 @@ _RE_CS_OP = re.compile(r"(?<=\S)\s*(!=|==|<=|>=|&&|\|\||=>|->)\s*(?=\S)")
 
 # Chemistry hydrates, ions, formulas
 _RE_HYDRATE = re.compile(
-    r"((?:(?:[A-Z][a-z]?|\([A-Za-z₀-₉]+\))[₀-₉]*)+)\s*[·⋅]\s*(\d+)?\s*H₂O(?![A-Za-zÀ-ỹđ])"
+    r"((?:(?:[A-Z][a-z]?|\([A-Z][A-Za-z₀-₉]*\))[₀-₉]*)+)\s*[·⋅]\s*(\d+)?\s*H₂O(?![A-Za-zÀ-ỹđ])"
 )
 _RE_ION = re.compile(
-    r"(?<![A-Za-zÀ-ỹđ])((?:(?:[A-Z][a-z]?|\([A-Za-z₀-₉]+\))[₀-₉]*)+)([²³⁴⁵⁶⁷⁸⁹]?)([⁺⁻])(?![A-Za-zÀ-ỹđ])"
+    r"(?<![A-Za-zÀ-ỹđ])((?:(?:[A-Z][a-z]?|\([A-Z][A-Za-z₀-₉]*\))[₀-₉]*)+)([²³⁴⁵⁶⁷⁸⁹]?)([⁺⁻])(?![A-Za-zÀ-ỹđ])"
 )
 _RE_CHEM_FORMULA = re.compile(
-    r"(?<![A-Za-zÀ-ỹđ])(?:(?:[A-Z][a-z]?|\([A-Za-z₀-₉]+\))[₀-₉]*)+(?:[₀-₉]+)(?:(?:[A-Z][a-z]?|\([A-Za-z₀-₉]+\))[₀-₉]*)*(?![A-Za-zÀ-ỹđ])"
+    r"(?<![A-Za-zÀ-ỹđ])(?:(?:[A-Z][a-z]?|\([A-Z][A-Za-z₀-₉]*\))[₀-₉]*)+(?:[₀-₉]+)(?:(?:[A-Z][a-z]?|\([A-Z][A-Za-z₀-₉]*\))[₀-₉]*)*(?![A-Za-zÀ-ỹđ])"
 )
 _RE_PLAIN_CHEM = re.compile(rf"(?<![\w\u0300-\u036f])({_PLAIN_CHEM_ALT})(?![\w\u0300-\u036f])")
-_RE_CHEM_PART = re.compile(r"\(([A-Za-z₀-₉]+)\)([₀-₉]*)|([A-Z][a-z]?)([₀-₉]*)")
+_RE_CHEM_PART = re.compile(r"\(([A-Z][A-Za-z₀-₉]*)\)([₀-₉]*)|([A-Z][a-z]?)([₀-₉]*)")
 _RE_VAR_SUB = re.compile(r"(?<![A-Za-zÀ-ỹđ])([A-Za-z])([₀-₉]+)(?![A-Za-zÀ-ỹđ])")
 _RE_CHEM_ARROW = re.compile(r"\s*→\s*")
 _RE_GAS_PPT = re.compile(r"([↑↓])")
@@ -439,133 +460,194 @@ def _expand_email(m: re.Match[str]) -> str:
 
 def normalize_stem(text: str) -> str:
     """Expand closed domain notations into Vietnamese before number/syllable encoding."""
+    has_digit = bool(_RE_HAS_DIGIT.search(text))
+    has_stem = bool(_RE_HAS_STEM_CHAR.search(text))
+    has_upper = bool(_RE_HAS_UPPER_CODE.search(text))
+    if not (has_digit or has_stem or has_upper):
+        return text
+
     has_chem = bool(_RE_CHEM_FORMULA.search(text) or _RE_ION.search(text)) or ("⇌" in text) or ("⇄" in text)
 
     # 1. Decorative brackets/notes, admin abbreviations, legal docs, citations.
-    text = _RE_DECORATIVE.sub("", text)
-    text = _RE_EMAIL.sub(_expand_email, text)
-    for pattern, repl in _ADMIN_ABBREV:
-        text = pattern.sub(repl, text)
-    text = _RE_LEGAL_DOC.sub(lambda m: f"{m[1]} trên {m[2]} {_DOMAIN_TERMS[m[3]]}", text)
-    text = _RE_VERSE_SLASH.sub(", ", text)
-    text = _RE_AMPERSAND.sub(" và ", text)
-    text = _RE_SECTION.sub(r"mục \1", text)
-    text = _RE_NUMERO.sub(r"số \1", text)
-    text = _RE_PAGE.sub(r"trang \1", text)
-    text = _RE_TK.sub("thế kỷ ", text)
-    text = _RE_MAP_SCALE.sub(r"1 chia \1", text)
+    if has_stem:
+        text = _RE_DECORATIVE.sub("", text)
+        if "@" in text:
+            text = _RE_EMAIL.sub(_expand_email, text)
+    if has_upper:
+        for pattern, repl in _ADMIN_ABBREV:
+            text = pattern.sub(repl, text)
+        if "/" in text:
+            text = _RE_LEGAL_DOC.sub(lambda m: f"{m[1]} trên {m[2]} {_DOMAIN_TERMS[m[3]]}", text)
+        text = _RE_TK.sub("thế kỷ ", text)
+    if has_stem:
+        text = _RE_VERSE_SLASH.sub(", ", text)
+        text = _RE_AMPERSAND.sub(" và ", text)
+        text = _RE_SECTION.sub(r"mục \1", text)
+        text = _RE_NUMERO.sub(r"số \1", text)
+    if has_digit:
+        text = _RE_PAGE.sub(r"trang \1", text)
+        if ":" in text:
+            text = _RE_MAP_SCALE.sub(r"1 chia \1", text)
 
     # 2. Digital life: intl phone, versions, aspect ratios, 24/7, 5G/4K/3D, diameter, music.
-    text = _RE_INTL_PHONE.sub(
-        lambda m: "cộng " + " ".join(_DIGITS[int(c)] for c in m[1]) + ", " + ", ".join(
-            " ".join(_DIGITS[int(c)] for c in g) for g in re.split(r"[\s.-]+", m[2].strip())
-        ),
-        text,
-    )
-    text = _RE_VER_V.sub(lambda m: "phiên bản " + " chấm ".join(m[1].split(".")), text)
-    text = _RE_VER_BARE.sub(lambda m: " chấm ".join(m[1].split(".")), text)
-    text = _RE_ASPECT_CTX.sub(r"\1\2 chia \3", text)
-    text = _RE_ASPECT_BARE.sub(lambda m: m[1].replace(":", " chia "), text)
-    text = _RE_ASPECT_CHAIN.sub(r"\1\2 chia \3", text)
-    text = _RE_24_7.sub("24 trên 7", text)
-    text = _RE_TECH_GEN.sub(r"\1 gờ", text)
-    text = _RE_TECH_RES.sub(r"\1 ca", text)
-    text = _RE_TECH_DIM.sub(r"\1 đê", text)
-    text = _RE_DIAMETER.sub(r"phi \1", text)
-    text = _RE_SOLFEGE_ACC.sub(lambda m: f"{_SOLFEGE[m[1].lower()]} {_MATH_SYMBOLS[m[2]]}", text)
-    text = _RE_NOTE_ACC.sub(lambda m: f"{_VI_LETTER[m[1].lower()]} {_MATH_SYMBOLS[m[2]]}", text)
+    if has_digit:
+        # Protect Vietnamese class/room/section labels (e.g. Lớp 12 A, phòng 5 H, lớp 12A và 10B)
+        # from single-letter SI units like A (ampere), H (henry), F (farad), C (coulomb).
+        text = _RE_VI_LABEL.sub(lambda m: f"{m[1]}{m[2]}{m[3]} {_VI_LETTER[m[4].lower()]}", text)
+        text = _RE_VI_LABEL_CHAIN.sub(lambda m: f"{m[1]}{m[2]} {_VI_LETTER[m[3].lower()]}", text)
+        if "+" in text:
+            text = _RE_INTL_PHONE.sub(
+                lambda m: "cộng " + " ".join(_DIGITS[int(c)] for c in m[1]) + ", " + ", ".join(
+                    " ".join(_DIGITS[int(c)] for c in g) for g in re.split(r"[\s.-]+", m[2].strip())
+                ),
+                text,
+            )
+        if "." in text:
+            text = _RE_VER_V.sub(lambda m: "phiên bản " + " chấm ".join(m[1].split(".")), text)
+            text = _RE_VER_BARE.sub(lambda m: " chấm ".join(m[1].split(".")), text)
+        if ":" in text:
+            text = _RE_ASPECT_CTX.sub(r"\1\2 chia \3", text)
+            text = _RE_ASPECT_BARE.sub(lambda m: m[1].replace(":", " chia "), text)
+            text = _RE_ASPECT_CHAIN.sub(r"\1\2 chia \3", text)
+        if "24/7" in text:
+            text = _RE_24_7.sub("24 trên 7", text)
+        text = _RE_TECH_GEN.sub(r"\1 gờ", text)
+        text = _RE_TECH_RES.sub(r"\1 ca", text)
+        text = _RE_TECH_DIM.sub(r"\1 đê", text)
+        if "Ø" in text:
+            text = _RE_DIAMETER.sub(r"phi \1", text)
 
-    # 3. Finance: prefix/suffix currencies & colloquial shorthand (50k, 15tr, 2tr5).
-    text = _RE_PRE_CUR.sub(lambda m: f"{m[2]} {_PREFIX_CURRENCY[m[1]]}", text)
-    text = _RE_SUF_CUR.sub(lambda m: f"{m[1]} {_SUFFIX_CURRENCY[m[2].lower()]}", text)
-    text = _RE_SHORTHAND_TR_HALF.sub(
-        lambda m: f"{m[1]} triệu " + ("rưỡi" if m[2] == "5" else m[2]),
-        text,
-    )
-    text = _RE_SHORTHAND_TR.sub(r"\1 triệu", text)
-    text = _RE_SHORTHAND_K.sub(r"\1 nghìn", text)
+        # 3. Finance: prefix/suffix currencies & colloquial shorthand (50k, 15tr, 2tr5).
+        if has_stem:
+            text = _RE_PRE_CUR.sub(
+                lambda m: f"{m[2].replace(',', '') if _RE_COMMA_THOUS.fullmatch(m[2]) else m[2]} {_PREFIX_CURRENCY[m[1]]}",
+                text,
+            )
+        text = _RE_SUF_CUR.sub(lambda m: f"{m[1]} {_SUFFIX_CURRENCY[m[2].lower()]}", text)
+        text = _RE_SHORTHAND_TR_HALF.sub(
+            lambda m: f"{m[1]} triệu " + ("rưỡi" if m[2] == "5" else m[2]),
+            text,
+        )
+        text = _RE_SHORTHAND_TR.sub(r"\1 triệu", text)
+        text = _RE_SHORTHAND_K.sub(r"\1 nghìn", text)
 
-    # 4. Geography DMS coordinates & bare DMS angles.
-    text = _RE_COORD.sub(
-        lambda m: f"{int(m[1])} độ {int(m[2])} phút" + (f" {int(m[3])} giây" if m[3] else "") + f" {_COMPASS[m[4]]}",
-        text,
-    )
-    text = _RE_COORD_DEG.sub(lambda m: f"{int(m[1])} độ {_COMPASS[m[2]]}", text)
-    text = _RE_DMS.sub(
-        lambda m: f"{int(m[1])} độ {int(m[2])} phút" + (f" {int(m[3])} giây" if m[3] else ""),
-        text,
-    )
+        # 4. Geography DMS coordinates & bare DMS angles.
+        if "°" in text:
+            text = _RE_COORD.sub(
+                lambda m: f"{int(m[1])} độ {int(m[2])} phút" + (f" {int(m[3])} giây" if m[3] else "") + f" {_COMPASS[m[4]]}",
+                text,
+            )
+            text = _RE_COORD_DEG.sub(lambda m: f"{int(m[1])} độ {_COMPASS[m[2]]}", text)
+            text = _RE_DMS.sub(
+                lambda m: f"{int(m[1])} độ {int(m[2])} phút" + (f" {int(m[3])} giây" if m[3] else ""),
+                text,
+            )
+    if has_stem:
+        text = _RE_SOLFEGE_ACC.sub(lambda m: f"{_SOLFEGE[m[1].lower()]} {_MATH_SYMBOLS[m[2]]}", text)
+        text = _RE_NOTE_ACC.sub(lambda m: f"{_VI_LETTER[m[1].lower()]} {_MATH_SYMBOLS[m[2]]}", text)
 
     # 5. Computer Science tokens & multi-char operators.
-    cs_map = {"C++": "xê cộng cộng", "C#": "xê thăng", "F#": "ép thăng", ".NET": "đót nét"}
-    text = _RE_CS_LANG.sub(lambda m: f" {cs_map[m[1]]} ", text)
-    text = _RE_HEX.sub(
-        lambda m: "không ích " + " ".join(_VI_LETTER[c] if c.isalpha() else c for c in m[1].lower()),
-        text,
-    )
-    text = _RE_BIG_O.sub(_expand_big_o, text)
-    cs_op_map = {
-        "!=": " khác ", "==": " bằng ", "<=": " nhỏ hơn hoặc bằng ", ">=": " lớn hơn hoặc bằng ",
-        "&&": " và ", "||": " hoặc ", "=>": " suy ra ", "->": " trỏ tới ",
-    }
-    text = _RE_CS_OP.sub(lambda m: cs_op_map[m[1]], text)
+    if has_stem or has_upper:
+        cs_map = {"C++": "xê cộng cộng", "C#": "xê thăng", "F#": "ép thăng", ".NET": "đót nét"}
+        text = _RE_CS_LANG.sub(lambda m: f" {cs_map[m[1]]} ", text)
+        if has_digit and ("0x" in text or "0X" in text):
+            text = _RE_HEX.sub(
+                lambda m: "không ích " + " ".join(_VI_LETTER[c] if c.isalpha() else c for c in m[1].lower()),
+                text,
+            )
+        if "O(" in text:
+            text = _RE_BIG_O.sub(_expand_big_o, text)
+        if has_stem:
+            cs_op_map = {
+                "!=": " khác ", "==": " bằng ", "<=": " nhỏ hơn hoặc bằng ", ">=": " lớn hơn hoặc bằng ",
+                "&&": " và ", "||": " hoặc ", "=>": " suy ra ", "->": " trỏ tới ",
+            }
+            text = _RE_CS_OP.sub(lambda m: cs_op_map[m[1]], text)
 
     # 6. Units with dots/exponents, blood pressure, temperatures, degrees, magnification.
-    text = _RE_BP.sub(r"\1 trên \2 mi li mét thủy ngân", text)
-    text = _RE_TEMP_UNI.sub(lambda m: f"{m[1]} độ {'xê' if m[2] == '℃' else 'ép'}", text)
-    text = _RE_TEMP.sub(lambda m: f"{m[1]} độ {'xê' if m[2] == 'C' else 'ép'}", text)
-    text = _RE_DEG.sub(r"\1 độ", text)
-    text = _RE_COMP_UNIT.sub(lambda m: f"{m[1]} {_COMPOUND_DOT_SUP_UNITS[m[2]]}", text)
-    text = _RE_BARE_COMP_UNIT.sub(lambda m: f" {_COMPOUND_DOT_SUP_UNITS[m[1]]} ", text)
-    text = _RE_MAG.sub(r"\1 lần", text)
+    if has_digit:
+        if "mmHg" in text:
+            text = _RE_BP.sub(r"\1 trên \2 mi li mét thủy ngân", text)
+        if "℃" in text or "℉" in text:
+            text = _RE_TEMP_UNI.sub(lambda m: f"{m[1]} độ {'xê' if m[2] == '℃' else 'ép'}", text)
+        if "°" in text:
+            text = _RE_TEMP.sub(lambda m: f"{m[1]} độ {'xê' if m[2] == 'C' else 'ép'}", text)
+            text = _RE_DEG.sub(r"\1 độ", text)
+        text = _RE_COMP_UNIT.sub(lambda m: f"{m[1]} {_COMPOUND_DOT_SUP_UNITS[m[2]]}", text)
+        if "×" in text:
+            text = _RE_MAG.sub(r"\1 lần", text)
+    if has_stem:
+        text = _RE_BARE_COMP_UNIT.sub(lambda m: f" {_COMPOUND_DOT_SUP_UNITS[m[1]]} ", text)
 
     # 7. Chemistry hydrates, ions, subscript formulas and unambiguous plain formulas.
-    text = _RE_HYDRATE.sub(
-        lambda m: f" {_spell_chem_group(m[1])} ngậm " + (f"{m[2]} " if m[2] else "") + "hát hai ô ",
-        text,
-    )
-    text = _RE_ION.sub(
-        lambda m: f" {_spell_chem_group(m[1])} "
-        + (f"{m[2].translate(_SUP_CHARGE_NUM)} " if m[2] else "")
-        + ("cộng " if m[3] == "⁺" else "trừ "),
-        text,
-    )
-    text = _RE_CHEM_FORMULA.sub(lambda m: f" {_spell_chem_group(m[0])} ", text)
-    text = _RE_PLAIN_CHEM.sub(lambda m: f" {_spell_chem_group(m[1])} ", text)
-    text = _RE_VAR_SUB.sub(
-        lambda m: f" {_VI_LETTER[m[1].lower()]} {m[2].translate(_SUB_DIGITS)} ",
-        text,
-    )
-    if "→" in text:
-        arrow_word = " tạo thành " if has_chem else (" tiến tới " if "∞" in text else " suy ra ")
-        text = _RE_CHEM_ARROW.sub(arrow_word, text)
-    text = _RE_GAS_PPT.sub(lambda m: " bay hơi " if m[1] == "↑" else " kết tủa ", text)
+    if has_stem or has_upper:
+        if "H₂O" in text:
+            text = _RE_HYDRATE.sub(
+                lambda m: f" {_spell_chem_group(m[1])} ngậm " + (f"{m[2]} " if m[2] else "") + "hát hai ô ",
+                text,
+            )
+        if has_stem:
+            text = _RE_ION.sub(
+                lambda m: f" {_spell_chem_group(m[1])} "
+                + (f"{m[2].translate(_SUP_CHARGE_NUM)} " if m[2] else "")
+                + ("cộng " if m[3] == "⁺" else "trừ "),
+                text,
+            )
+            text = _RE_CHEM_FORMULA.sub(lambda m: f" {_spell_chem_group(m[0])} ", text)
+            text = _RE_VAR_SUB.sub(
+                lambda m: f" {_VI_LETTER[m[1].lower()]} {m[2].translate(_SUB_DIGITS)} ",
+                text,
+            )
+            if "→" in text:
+                arrow_word = " tạo thành " if has_chem else (" tiến tới " if "∞" in text else " suy ra ")
+                text = _RE_CHEM_ARROW.sub(arrow_word, text)
+            if "↑" in text or "↓" in text:
+                text = _RE_GAS_PPT.sub(lambda m: " bay hơi " if m[1] == "↑" else " kết tủa ", text)
+        if has_upper:
+            text = _RE_PLAIN_CHEM.sub(lambda m: f" {_spell_chem_group(m[1])} ", text)
 
     # 8. Domain standard terms (Biology, Chemistry, CS, Finance, Admin, Social Sciences).
-    text = _RE_TERMS.sub(lambda m: f" {_DOMAIN_TERMS[m[1]]} ", text)
+    if has_upper:
+        text = _RE_TERMS.sub(lambda m: f" {_DOMAIN_TERMS[m[1]]} ", text)
 
     # 9. ASCII ^ powers, Unicode exponents, remaining SI/imperial/CS units and short codes (A4, M4).
-    text = _RE_ASCII_POW.sub(
-        lambda m: (_VI_LETTER[m[1].lower()] if m[1].isalpha() else m[1]) + _expand_power_text(m[2]),
-        text,
-    )
-    text = _RE_VAR_POWER.sub(lambda m: f"{_VI_LETTER[m[1].lower()]}", text)
-    text = _RE_SUP_NUM.sub(_expand_sup, text)
-    text = _RE_SUP_N.sub(" mũ en ", text)
-    text = _RE_UNIT.sub(lambda m: f"{m[1]} {_UNITS_CS[m[2]]}", text)
-    text = _RE_CODE_ALNUM.sub(lambda m: f"{_VI_LETTER[m[1].lower()]} {m[2]}", text)
+    if has_stem:
+        if "^" in text:
+            text = _RE_ASCII_POW.sub(
+                lambda m: (_VI_LETTER[m[1].lower()] if m[1].isalpha() else m[1]) + _expand_power_text(m[2]),
+                text,
+            )
+        text = _RE_VAR_POWER.sub(lambda m: f"{_VI_LETTER[m[1].lower()]}", text)
+        text = _RE_SUP_NUM.sub(_expand_sup, text)
+        if "ⁿ" in text:
+            text = _RE_SUP_N.sub(" mũ en ", text)
+    if has_digit:
+        text = _RE_UNIT.sub(lambda m: f"{m[1]} {_UNITS_CS[m[2]]}", text)
+        text = _RE_CODE_ALNUM.sub(lambda m: f"{_VI_LETTER[m[1].lower()]} {m[2]}", text)
 
     # 10. Centered-dot multiplication, Greek letters, Unicode fractions and math operators.
-    text = _RE_DOT_MUL.sub(" nhân ", text)
-    text = _RE_GREEK.sub(lambda m: f" {_GREEK[m[1]]} ", text)
-    text = _RE_FRAC.sub(lambda m: f" {_FRACTIONS[m[1]]} ", text)
-    text = _RE_MATH_SYM.sub(lambda m: f" {_MATH_SYMBOLS[m[1]]} ", text)
-    text = _RE_MATH_OP.sub(
-        lambda m: {"+": " cộng ", "=": " bằng ", "<": " nhỏ hơn ", ">": " lớn hơn "}[m[1]],
-        text,
-    )
-    text = _RE_ASCII_VAR_OP.sub(lambda m: _VI_LETTER[m[1].lower()], text)
-    text = _RE_OP_ASCII_VAR.sub(lambda m: f"{m[1]}{_VI_LETTER[m[2].lower()]}", text)
+    if has_stem:
+        if "·" in text or "⋅" in text:
+            text = _RE_DOT_MUL.sub(" nhân ", text)
+        text = _RE_GREEK.sub(lambda m: f" {_GREEK[m[1]]} ", text)
+        text = _RE_FRAC.sub(lambda m: f" {_FRACTIONS[m[1]]} ", text)
+        text = _RE_MATH_SYM.sub(lambda m: f" {_MATH_SYMBOLS[m[1]]} ", text)
+        has_eq = "=" in text
+        text = _RE_MATH_OP.sub(
+            lambda m: {"+": " cộng ", "=": " bằng ", "<": " nhỏ hơn ", ">": " lớn hơn "}[m[1]],
+            text,
+        )
+        if " - " in text:
+            text = _RE_ASCII_SUB_VAR.sub(
+                lambda m: f"{_VI_LETTER[m[1].lower()]} trừ {_VI_LETTER[m[2].lower()]}",
+                text,
+            )
+            if has_eq:
+                text = _RE_ASCII_SUB_NUM.sub(" trừ ", text)
+        if "-" in text:
+            text = _RE_UNARY_NEG_VAR.sub(lambda m: f"âm {_VI_LETTER[m[1].lower()]}", text)
+        text = _RE_ASCII_VAR_OP.sub(lambda m: _VI_LETTER[m[1].lower()], text)
+        text = _RE_OP_ASCII_VAR.sub(lambda m: f"{m[1]}{_VI_LETTER[m[2].lower()]}", text)
 
     return _RE_MULTI_SPACE.sub(" ", text)
 
