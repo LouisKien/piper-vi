@@ -83,6 +83,8 @@ def main() -> None:
     parser.add_argument("--single-voice", action="store_true", help="Disable switching and downloads")
     parser.add_argument("--threads", type=int, help="ONNX intra-op threads")
     parser.add_argument("--no-cpu-arena", action="store_true")
+    parser.add_argument("--lexicon", type=Path, help="Vietnamese JSON pronunciation dictionary")
+    parser.add_argument("--strict-vi", default=None, action="store_true")
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO)
 
@@ -124,6 +126,8 @@ def main() -> None:
         use_cuda=args.cuda,
         threads=args.threads,
         cpu_mem_arena=not args.no_cpu_arena,
+        lexicon=args.lexicon,
+        strict=args.strict_vi,
         include_alignments=not args.single_voice,
         download_dir=args.extra_models_dir,
     )
@@ -374,6 +378,8 @@ def main() -> None:
                         use_cuda=args.cuda,
                         threads=args.threads,
                         cpu_mem_arena=not args.no_cpu_arena,
+                        lexicon=args.lexicon,
+                        strict=args.strict_vi,
                         include_alignments=True,
                         download_dir=args.extra_models_dir,
                     )

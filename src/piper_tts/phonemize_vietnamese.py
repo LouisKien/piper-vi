@@ -90,6 +90,33 @@ _FINAL = {"M": "m", "N": "n", "NG": "ng", "K": "c", "G": "c", "D": "t",
 _CLUSTER = {"S": "sờ", "P": "pờ", "B": "bờ", "K": "cờ", "F": "phờ", "G": "gờ"}
 _ROMAN_VAL = {"I": 1, "V": 5, "X": 10}
 _SCALES = ("", "nghìn", "triệu", "tỷ")
+_RE_THOUS_DOT = re.compile(r"\d{1,3}(?:\.\d{3})+")
+_RE_THOUS_COMMA = re.compile(r"\d{1,3}(?:,\d{3})+")
+_RE_ELLIPSIS_MID = re.compile(r"(?:\.\.\.|…)(?=\s+[a-zà-ỹđ])")
+_RE_ROMAN = re.compile(
+    r"(?i)\b(chương|phần|tập|hồi|mục|quyển|thế\s+kỷ|thế\s+chiến|quận|cấp|loại|hạng|giai\s+đoạn|thời\s+kỳ|đợt|bước|bài|điều)(\s+)"
+    r"(?-i:(X{1,3}(?:IX|IV|V?I{0,3})|IX|IV|V?I{1,3}|V))\b"
+)
+_RE_PHONE_DOT = re.compile(r"(?<![\d.])(0[1-9]\d{1,2}(?:\.\d{3,4}){1,2})(?!\d)")
+_RE_DATE_FULL = re.compile(r"\b(0?[1-9]|[12]\d|3[01])[/\-](0?[1-9]|1[0-2])[/\-]([12]\d{3})\b")
+_RE_DATE_SHORT1 = re.compile(
+    r"(?i)(\b(?:ngày|dịp|lễ|mùng|hôm|đêm|sáng|chiều|tối)\s+)(0?[1-9]|[12]\d|3[01])/(0?[1-9]|1[0-2])\b"
+)
+_RE_DATE_SHORT2 = re.compile(
+    r"(?i)(tháng\s+\S+(?:\s+\S+)?\s+(?:và|đến|tới|hay|hoặc)\s+)(0?[1-9]|[12]\d|3[01])/(0?[1-9]|1[0-2])\b"
+)
+_RE_TIME_HM = re.compile(r"\b([01]?\d|2[0-3])\s*[hH]\s*([0-5]\d)\b")
+_RE_TIME_H = re.compile(r"\b([01]?\d|2[0-3])\s*[hH](?![\w\u0300-\u036f])")
+_RE_TIME_COLON = re.compile(r"\b([01]?\d|2[0-3]):([0-5]\d)\b")
+_RE_RANGE = re.compile(
+    r"(?<![\w.,])(-?\d+(?:[.,]\d+)?)\s*[-–—]\s*(-?\d+(?:[.,]\d+)?)(%?)(?![\w.,])"
+)
+_RE_PCT = re.compile(r"(?<![\w.,-])(-?\d+(?:[.,]\d+)?)\s*%")
+_RE_THOUS = re.compile(r"(?<![\w.,])(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+)(?![\w])")
+_RE_DEC = re.compile(r"(?<![\w.,-])(-?\d+[.,]\d+)(?![\w])")
+_RE_NEG = re.compile(r"(?<![\w.,-])(-\d{1,32})(?![\w])")
+_RE_INT = re.compile(r"\b(\d{1,32})\b")
+_RE_HYPHEN = re.compile(r"(?<=\w)-(?=\w)")
 
 
 def _roman_to_int(s: str) -> int:
@@ -157,9 +184,9 @@ def _vi_num(raw: str) -> str:
     neg = raw.startswith("-")
     s = raw[1:] if neg else raw
     prefix = "âm " if neg else ""
-    if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", s):
+    if _RE_THOUS_DOT.fullmatch(s):
         return prefix + _vi_int(s.replace(".", ""))
-    if re.fullmatch(r"\d{1,3}(?:,\d{3})+", s):
+    if _RE_THOUS_COMMA.fullmatch(s):
         return prefix + _vi_int(s.replace(",", ""))
     if "," in s or "." in s:
         whole, frac = re.split(r"[.,]", s, maxsplit=1)
@@ -171,71 +198,49 @@ def _vi_num(raw: str) -> str:
     return prefix + _vi_int(s)
 
 
+def _date_short(m: re.Match[str]) -> str:
+    return f"{m[1]}{_vi_int(str(int(m[2])))} tháng {_vi_month(int(m[3]))}"
+
+
 def _normalize_vi(text: str) -> str:
     """Normalize basic Vietnamese numbers, dates, times and punctuation."""
+    if not text.isascii():
+        text = ud.normalize("NFC", text)
     # Mid-sentence hesitation ellipsis followed by lowercase becomes a comma pause.
-    text = re.sub(r"(?:\.\.\.|…)(?=\s+[a-zà-ỹđ])", ",", text)
+    text = _RE_ELLIPSIS_MID.sub(",", text)
     # Contextual Roman numerals (e.g. Chương IV, Thế kỷ XXI, Quận I).
-    text = re.sub(
-        r"(?i)\b(chương|phần|tập|hồi|mục|quyển|thế\s+kỷ|thế\s+chiến|quận|cấp|loại|hạng|giai\s+đoạn|thời\s+kỳ|đợt|bước|bài|điều)(\s+)"
-        r"(?-i:(X{1,3}(?:IX|IV|V?I{0,3})|IX|IV|V?I{1,3}|V))\b",
-        lambda m: f"{m[1]}{m[2]}{_vi_int(str(_roman_to_int(m[3])))}",
-        text,
-    )
+    text = _RE_ROMAN.sub(lambda m: f"{m[1]}{m[2]}{_vi_int(str(_roman_to_int(m[3])))}", text)
     # Dotted leading-zero digit groups (e.g. phone numbers 0912.345.678).
-    text = re.sub(
-        r"(?<!\d)(0\d{2,3}(?:\.\d{3,4}){1,2})(?!\d)",
+    text = _RE_PHONE_DOT.sub(
         lambda m: ", ".join(" ".join(_DIGITS[int(c)] for c in g) for g in m[1].split(".")),
         text,
     )
-    text = re.sub(
-        r"\b(0?[1-9]|[12]\d|3[01])[/\-](0?[1-9]|1[0-2])[/\-]([12]\d{3})\b",
+    text = _RE_DATE_FULL.sub(
         lambda m: f"{_vi_int(str(int(m[1])))} tháng {_vi_month(int(m[2]))} năm {_vi_int(m[3])}",
         text,
     )
     # Short dates dd/mm after Vietnamese date context (e.g. ngày 30/4 và 2/9).
-    def _date_short(m):
-        return f"{m[1]}{_vi_int(str(int(m[2])))} tháng {_vi_month(int(m[3]))}"
-    text = re.sub(
-        r"(?i)(\b(?:ngày|dịp|lễ|mùng|hôm|đêm|sáng|chiều|tối)\s+)(0?[1-9]|[12]\d|3[01])/(0?[1-9]|1[0-2])\b",
-        _date_short,
-        text,
-    )
-    text = re.sub(
-        r"(?i)(tháng\s+\S+(?:\s+\S+)?\s+(?:và|đến|tới|hay|hoặc)\s+)(0?[1-9]|[12]\d|3[01])/(0?[1-9]|1[0-2])\b",
-        _date_short,
-        text,
-    )
-    text = re.sub(
-        r"\b([01]?\d|2[0-3])\s*[hH]\s*([0-5]\d)\b",
+    text = _RE_DATE_SHORT1.sub(_date_short, text)
+    text = _RE_DATE_SHORT2.sub(_date_short, text)
+    text = _RE_TIME_HM.sub(
         lambda m: f"{_vi_int(str(int(m[1])))} giờ" + ("" if int(m[2]) == 0 else f" {_vi_int(str(int(m[2])))} phút"),
         text,
     )
-    text = re.sub(
-        r"\b([01]?\d|2[0-3])\s*[hH](?![\w\u0300-\u036f])",
-        lambda m: f"{_vi_int(str(int(m[1])))} giờ",
-        text,
-    )
-    text = re.sub(
-        r"\b([01]?\d|2[0-3]):([0-5]\d)\b",
+    text = _RE_TIME_H.sub(lambda m: f"{_vi_int(str(int(m[1])))} giờ", text)
+    text = _RE_TIME_COLON.sub(
         lambda m: f"{_vi_int(str(int(m[1])))} giờ" + ("" if int(m[2]) == 0 else f" {_vi_int(str(int(m[2])))} phút"),
         text,
     )
-    text = re.sub(r"(-?\d+(?:[.,]\d+)?)\s*%", lambda m: f"{_vi_num(m[1])} phần trăm", text)
-    text = re.sub(
-        r"(?<![\w.])(\d+)\s*[-–—]\s*(\d+)(?![\w.])",
-        lambda m: f"{_vi_int(m[1])} đến {_vi_int(m[2])}",
+    text = _RE_RANGE.sub(
+        lambda m: f"{_vi_num(m[1])} đến {_vi_num(m[2])}" + (" phần trăm" if m[3] else ""),
         text,
     )
-    text = re.sub(
-        r"(?<![\w.,])(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+)(?![\w])",
-        lambda m: _vi_num(m[1]),
-        text,
-    )
-    text = re.sub(r"(?<![\w.,])(-?\d+[.,]\d+)(?![\w])", lambda m: _vi_num(m[1]), text)
-    text = re.sub(r"(?<![\w.,])(-\d+)(?![\w])", lambda m: _vi_num(m[1]), text)
-    text = re.sub(r"\b(\d+)\b", lambda m: _vi_int(m[1]), text)
-    text = re.sub(r"(?<=\w)-(?=\w)", " ", text)
+    text = _RE_PCT.sub(lambda m: f"{_vi_num(m[1])} phần trăm", text)
+    text = _RE_THOUS.sub(lambda m: _vi_num(m[1]), text)
+    text = _RE_DEC.sub(lambda m: _vi_num(m[1]), text)
+    text = _RE_NEG.sub(lambda m: _vi_num(m[1]), text)
+    text = _RE_INT.sub(lambda m: _vi_int(m[1]), text)
+    text = _RE_HYPHEN.sub(" ", text)
     return text
 
 

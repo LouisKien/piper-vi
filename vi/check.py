@@ -74,7 +74,15 @@ class VietnameseTests(unittest.TestCase):
         self.assertEqual(ph("Ngày 30/4 và 2/9"), ph("Ngày ba mươi tháng tư và hai tháng chín"))
         self.assertEqual(ph("xấp xỉ 3,14."), ph("xấp xỉ ba phẩy mười bốn."))
         self.assertEqual(ph("0912.345.678"), ph("không chín một hai, ba bốn năm, sáu bảy tám"))
+        self.assertEqual(ph("1.000.000.000"), ph("một tỷ"))
+        self.assertEqual(ph("10-20%"), ph("mười đến hai mươi phần trăm"))
+        self.assertEqual(ph("1,5-2,5"), ph("một phẩy năm đến hai phẩy năm"))
+        self.assertEqual(ph("-5 - 10"), ph("âm năm đến mười"))
         self.assertEqual(ph("Chương IV và Thế kỷ XXI"), ph("Chương bốn và Thế kỷ hai mươi mốt"))
+        self.assertEqual(
+            ph(unicodedata.normalize("NFD", "Ngày 30/4 và Chương IV")),
+            ph("Ngày ba mươi tháng tư và Chương bốn"),
+        )
         # Checked syllables without sac/nang fall through to English approximation
         self.assertEqual(ph("git"), ph("ghít"))
         self.assertEqual(ph("studio"), ph("sờ tu đi ô"))
@@ -107,6 +115,8 @@ class VietnameseTests(unittest.TestCase):
         self.assertEqual(ph("mai" + "," * 5000 + " hoa"), ph("mai, hoa"))
         with self.assertRaises(ValueError):
             ph("a" * 1025)
+        with self.assertRaises(ValueError):
+            ph("1" * 1025)
         with self.assertRaises(ValueError):
             ph("xin 你好")
         with self.assertRaises(ValueError):

@@ -71,12 +71,13 @@ def worker(args):
           "sha256", model_hash(src),
           hashlib.sha256(cfg.read_bytes()).hexdigest(), file=sys.stderr)
     lexicon = os.getenv("PIPER_VI_LEXICON")
-    print("lexicon_sha256", model_hash(Path(lexicon)) if lexicon else "-",
-          "strict", os.getenv("PIPER_VI_STRICT") == "1",
-          "noise=0.4 noise_w=0 length=1", file=sys.stderr)
     start = time.monotonic()
     voice = PiperVoice.load(src, threads=args.worker, cpu_mem_arena=not args.no_arena)
-    syn = SynthesisConfig(noise_scale=0.4, noise_w_scale=0.0, length_scale=1.0)
+    cfg = voice.config
+    print("lexicon_sha256", model_hash(Path(lexicon)) if lexicon else "-",
+          "strict", os.getenv("PIPER_VI_STRICT") == "1",
+          f"noise={cfg.noise_scale} noise_w={cfg.noise_w_scale} length={cfg.length_scale}", file=sys.stderr)
+    syn = SynthesisConfig()
     loaded = round(time.monotonic() - start, 3)
     for text in ("Victoria về London.", *SAMPLE.splitlines()[:3]):
         for chunk in voice.synthesize(text, syn):
