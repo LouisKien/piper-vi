@@ -8,7 +8,7 @@ from functools import lru_cache
 import unicodedata as ud
 from pathlib import Path
 from types import MappingProxyType
-from typing import Container, Iterable, Iterator, Optional, Union
+from typing import Container, Iterable, Iterator, Optional, Sequence, Union
 
 from .vietnamese_stem import normalize_stem
 
@@ -30,14 +30,16 @@ _BREAK_BEFORE = frozenset(
 
 
 def _encode_bare(bare: str, tone: str, symbols: Container[str]) -> Optional[list[str]]:
-    ok = lambda r: bool(r) and r in symbols and r[0] in _VOWELS and not (
-        r.endswith(_CHECKED) and tone not in ("sac", "nang")
-    )
-    if bare == "gi" and "gi" in symbols and ok("i"):
+    def _ok(r: str) -> bool:
+        return bool(r) and r in symbols and r[0] in _VOWELS and not (
+            r.endswith(_CHECKED) and tone not in ("sac", "nang")
+        )
+
+    if bare == "gi" and "gi" in symbols and _ok("i"):
         return ["gi", "i", tone]
-    if bare.startswith("gi") and len(bare) > 2 and "gi" in symbols and bare[2] not in "aăâeoôơuưy" and ok("i" + bare[2:]):
+    if bare.startswith("gi") and len(bare) > 2 and "gi" in symbols and bare[2] not in "aăâeoôơuưy" and _ok("i" + bare[2:]):
         return ["gi", "i" + bare[2:], tone]
-    if bare.startswith("quy") and len(bare) > 3 and "qu" in symbols and not ok(bare[2:]) and ok("i" + bare[3:]):
+    if bare.startswith("quy") and len(bare) > 3 and "qu" in symbols and not _ok(bare[2:]) and _ok("i" + bare[3:]):
         return ["qu", "i" + bare[3:], tone]
     for n in (3, 2, 1, 0):
         onset, rhyme = bare[:n], bare[n:]
@@ -45,7 +47,7 @@ def _encode_bare(bare: str, tone: str, symbols: Container[str]) -> Optional[list
             continue
         if onset == "c" and rhyme and rhyme[0] in "eêi":
             continue
-        if ok(rhyme):
+        if _ok(rhyme):
             return ([onset] if onset else []) + [rhyme, tone]
     return None
 
@@ -130,6 +132,8 @@ _RE_INT = re.compile(r"\b(\d{1,32})\b")
 _RE_HYPHEN = re.compile(r"(?<=\w)-(?=\w)")
 _RE_ASCII_DIGIT = re.compile(r"\d")
 _RE_ROMAN_CHAR = re.compile(r"[IVXLC]")
+_RE_DEC_SPLIT = re.compile(r"[.,]")
+_RE_LEXICON_KEY = re.compile(r"\w+")
 
 
 def _roman_to_int(s: str) -> int:
@@ -202,7 +206,7 @@ def _vi_num(raw: str) -> str:
     if _RE_THOUS_COMMA.fullmatch(s):
         return prefix + _vi_int(s.replace(",", ""))
     if "," in s or "." in s:
-        whole, frac = re.split(r"[.,]", s, maxsplit=1)
+        whole, frac = _RE_DEC_SPLIT.split(s, maxsplit=1)
         if len(frac) <= 2 and frac[0] != "0":
             tail = _vi_int(frac)
         else:
@@ -279,7 +283,7 @@ def _normalize_vi(text: str) -> str:
 
 
 @lru_cache(maxsize=1)
-def _english():
+def _english() -> dict[str, list[list[str]]]:
     try:
         import cmudict
     except ImportError:
@@ -288,7 +292,7 @@ def _english():
     return cmudict.dict()
 
 
-def _approximate(word, symbols):
+def _approximate(word: str, symbols: Container[str]) -> list[str]:
     """Approximate a CMU pronunciation using legal onset/rhyme combinations."""
     variants = _english().get(word)
     if not variants:
@@ -324,11 +328,11 @@ def _approximate(word, symbols):
     return result
 
 
-def _lexicon(path):
+def _lexicon(path: Union[str, Path]) -> dict[str, list[str]]:
     with open(path, encoding="utf-8-sig") as f:
         data = json.load(f)
     if not isinstance(data, dict) or not all(
-        isinstance(v, str) and re.fullmatch(r"\w+", ud.normalize("NFC", k)) and v.strip() for k, v in data.items()
+        isinstance(v, str) and _RE_LEXICON_KEY.fullmatch(ud.normalize("NFC", k)) and v.strip() for k, v in data.items()
     ):
         raise ValueError("Expected a JSON object mapping names to Vietnamese readings")
     return {ud.normalize("NFC", k): ud.normalize("NFC", v.lower()).split()
@@ -369,7 +373,7 @@ class VietnamesePhonemizer:
 
     def __init__(self, symbols: Iterable[str],
                  lexicon: Optional[Union[str, Path]] = None,
-                 strict: Optional[bool] = None):
+                 strict: Optional[bool] = None) -> None:
         path = os.getenv("PIPER_VI_LEXICON") if lexicon is None else lexicon
         self.strict = os.getenv("PIPER_VI_STRICT") == "1" if strict is None else strict
         self.symbols = frozenset(symbols)
@@ -393,7 +397,7 @@ class VietnamesePhonemizer:
 
         self._encode = encode
 
-    def _word(self, token: str):
+    def _word(self, token: str) -> Iterator[Sequence[str]]:
         word = token.lower()
         if token in self.names:
             words = self.names[token]

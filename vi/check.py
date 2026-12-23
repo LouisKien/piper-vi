@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 from unittest.mock import patch
 import unittest
@@ -173,6 +174,12 @@ class VietnameseTests(unittest.TestCase):
             strict_ph("đưọc")
         with self.assertRaises(ValueError):
             strict_ph("...")
+        # Adversarial chemical strings must stay linear-time (no ReDoS backtracking).
+        from piper_tts.vietnamese_stem import normalize_stem
+        for payload in ("H₂" * 2048, "H₂" * 1000 + "x", "(OH)" * 1024 + "₂"):
+            t0 = time.perf_counter()
+            normalize_stem(payload)
+            self.assertLess(time.perf_counter() - t0, 0.05)
 
     def test_lazy_input(self):
         def paragraphs():
@@ -245,6 +252,19 @@ class VietnameseTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertTrue(response.data.startswith(b"RIFF"))
             self.assertFalse(client.get("/info").get_json()["last"]["text"])
+        # Verify --lexicon and --strict-vi CLI options on HTTP server.
+        with tempfile.TemporaryDirectory() as directory:
+            lex = Path(directory) / "names.json"
+            lex.write_text('{"Zed": "dét"}', encoding="utf-8")
+            argv_strict = [
+                "piper", "-m", str(ROOT / "ngoc_huyen_best.onnx"),
+                "--single-voice", "--lexicon", str(lex), "--strict-vi",
+            ]
+            with patch.object(sys, "argv", argv_strict), patch.object(http_server.Flask, "run", autospec=True) as run2:
+                http_server.main()
+            with run2.call_args.args[0].test_client() as strict_client:
+                self.assertEqual(strict_client.post("/synthesize", json={"text": "Zed."}).status_code, 200)
+                self.assertEqual(strict_client.post("/synthesize", json={"text": "năm 2026"}).status_code, 400)
 
     def test_audio(self):
         with wave.open(str(ROOT / "demo.wav")) as wav:

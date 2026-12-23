@@ -11,8 +11,15 @@ _VI_LETTER = {
 }
 
 _SUB_DIGITS = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
+_SUB_CHARS = frozenset("₀₁₂₃₄₅₆₇₈₉")
 _SUP_DIGITS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
 _SUP_CHARGE_NUM = str.maketrans("²³⁴⁵⁶⁷⁸⁹", "23456789")
+_CS_LANG_MAP = {"C++": "xê cộng cộng", "C#": "xê thăng", "F#": "ép thăng", ".NET": "đót nét"}
+_CS_OP_MAP = {
+    "!=": " khác ", "==": " bằng ", "<=": " nhỏ hơn hoặc bằng ", ">=": " lớn hơn hoặc bằng ",
+    "&&": " và ", "||": " hoặc ", "=>": " suy ra ", "->": " trỏ tới ",
+}
+_MATH_ASCII_OP_MAP = {"+": " cộng ", "=": " bằng ", "<": " nhỏ hơn ", ">": " lớn hơn "}
 _COMPASS = {
     "B": "bắc", "N": "nam", "Đ": "đông", "T": "tây",
     "E": "đông", "W": "tây", "S": "nam",
@@ -363,16 +370,20 @@ _RE_HEX = re.compile(r"\b0[xX]([0-9A-Fa-f]{1,8})\b")
 _RE_BIG_O = re.compile(r"(?<![\w\u0300-\u036f])O\(([^()]{1,24})\)")
 _RE_CS_OP = re.compile(r"(?<=\S)\s*(!=|==|<=|>=|&&|\|\||=>|->)\s*(?=\S)")
 
-# Chemistry hydrates, ions, formulas
+# Chemistry hydrates, ions, formulas (bounded, linear-time to prevent ReDoS)
+_CHEM_UNIT = r"(?:(?:[A-Z][a-z]?|\([A-Z][A-Za-z₀-₉]{0,12}\))[₀-₉]{0,2})"
 _RE_HYDRATE = re.compile(
-    r"((?:(?:[A-Z][a-z]?|\([A-Z][A-Za-z₀-₉]*\))[₀-₉]*)+)\s*[·⋅]\s*(\d+)?\s*H₂O(?![A-Za-zÀ-ỹđ])"
+    rf"(?<![A-Za-zÀ-ỹđ₀-₉])({_CHEM_UNIT}{{1,12}})\s*[·⋅]\s*(\d{{1,2}})?\s*H₂O(?![A-Za-zÀ-ỹđ])"
 )
 _RE_ION = re.compile(
-    r"(?<![A-Za-zÀ-ỹđ])((?:(?:[A-Z][a-z]?|\([A-Z][A-Za-z₀-₉]*\))[₀-₉]*)+)([²³⁴⁵⁶⁷⁸⁹]?)([⁺⁻])(?![A-Za-zÀ-ỹđ])"
+    rf"(?<![A-Za-zÀ-ỹđ₀-₉])({_CHEM_UNIT}{{1,12}})([²³⁴⁵⁶⁷⁸⁹]?)([⁺⁻])(?![A-Za-zÀ-ỹđ])"
 )
 _RE_CHEM_FORMULA = re.compile(
-    r"(?<![A-Za-zÀ-ỹđ])(?:(?:[A-Z][a-z]?|\([A-Z][A-Za-z₀-₉]*\))[₀-₉]*)+(?:[₀-₉]+)(?:(?:[A-Z][a-z]?|\([A-Z][A-Za-z₀-₉]*\))[₀-₉]*)*(?![A-Za-zÀ-ỹđ])"
+    rf"(?<![A-Za-zÀ-ỹđ₀-₉])({_CHEM_UNIT}{{1,16}})(?![A-Za-zÀ-ỹđ₀-₉])"
 )
+_RE_BIG_O_LOG = re.compile(r"\blog\b")
+_RE_BIG_O_VAR = re.compile(r"\b([a-zA-Z])\b")
+_RE_PHONE_SEP = re.compile(r"[\s.-]+")
 _RE_PLAIN_CHEM = re.compile(rf"(?<![\w\u0300-\u036f])({_PLAIN_CHEM_ALT})(?![\w\u0300-\u036f])")
 _RE_CHEM_PART = re.compile(r"\(([A-Z][A-Za-z₀-₉]*)\)([₀-₉]*)|([A-Z][a-z]?)([₀-₉]*)")
 _RE_VAR_SUB = re.compile(r"(?<![A-Za-zÀ-ỹđ])([A-Za-z])([₀-₉]+)(?![A-Za-zÀ-ỹđ])")
@@ -446,8 +457,8 @@ def _expand_sup(m: re.Match[str]) -> str:
 
 def _expand_big_o(m: re.Match[str]) -> str:
     inner = m[1].strip()
-    inner = re.sub(r"\blog\b", "lốc", inner)
-    inner = re.sub(r"\b([a-zA-Z])\b", lambda x: _VI_LETTER[x[1].lower()], inner)
+    inner = _RE_BIG_O_LOG.sub("lốc", inner)
+    inner = _RE_BIG_O_VAR.sub(lambda x: _VI_LETTER[x[1].lower()], inner)
     return f" ô lớn của {inner} "
 
 
@@ -466,7 +477,7 @@ def normalize_stem(text: str) -> str:
     if not (has_digit or has_stem or has_upper):
         return text
 
-    has_chem = bool(_RE_CHEM_FORMULA.search(text) or _RE_ION.search(text)) or ("⇌" in text) or ("⇄" in text)
+    has_chem = ("⇌" in text) or ("⇄" in text) or any(c in _SUB_CHARS for c in text) or ("⁺" in text) or ("⁻" in text)
 
     # 1. Decorative brackets/notes, admin abbreviations, legal docs, citations.
     if has_stem:
@@ -498,7 +509,7 @@ def normalize_stem(text: str) -> str:
         if "+" in text:
             text = _RE_INTL_PHONE.sub(
                 lambda m: "cộng " + " ".join(_DIGITS[int(c)] for c in m[1]) + ", " + ", ".join(
-                    " ".join(_DIGITS[int(c)] for c in g) for g in re.split(r"[\s.-]+", m[2].strip())
+                    " ".join(_DIGITS[int(c)] for c in g) for g in _RE_PHONE_SEP.split(m[2].strip())
                 ),
                 text,
             )
@@ -548,8 +559,7 @@ def normalize_stem(text: str) -> str:
 
     # 5. Computer Science tokens & multi-char operators.
     if has_stem or has_upper:
-        cs_map = {"C++": "xê cộng cộng", "C#": "xê thăng", "F#": "ép thăng", ".NET": "đót nét"}
-        text = _RE_CS_LANG.sub(lambda m: f" {cs_map[m[1]]} ", text)
+        text = _RE_CS_LANG.sub(lambda m: f" {_CS_LANG_MAP[m[1]]} ", text)
         if has_digit and ("0x" in text or "0X" in text):
             text = _RE_HEX.sub(
                 lambda m: "không ích " + " ".join(_VI_LETTER[c] if c.isalpha() else c for c in m[1].lower()),
@@ -558,11 +568,7 @@ def normalize_stem(text: str) -> str:
         if "O(" in text:
             text = _RE_BIG_O.sub(_expand_big_o, text)
         if has_stem:
-            cs_op_map = {
-                "!=": " khác ", "==": " bằng ", "<=": " nhỏ hơn hoặc bằng ", ">=": " lớn hơn hoặc bằng ",
-                "&&": " và ", "||": " hoặc ", "=>": " suy ra ", "->": " trỏ tới ",
-            }
-            text = _RE_CS_OP.sub(lambda m: cs_op_map[m[1]], text)
+            text = _RE_CS_OP.sub(lambda m: _CS_OP_MAP[m[1]], text)
 
     # 6. Units with dots/exponents, blood pressure, temperatures, degrees, magnification.
     if has_digit:
@@ -593,7 +599,10 @@ def normalize_stem(text: str) -> str:
                 + ("cộng " if m[3] == "⁺" else "trừ "),
                 text,
             )
-            text = _RE_CHEM_FORMULA.sub(lambda m: f" {_spell_chem_group(m[0])} ", text)
+            text = _RE_CHEM_FORMULA.sub(
+                lambda m: f" {_spell_chem_group(m[1])} " if any(c in _SUB_CHARS for c in m[1]) else m[0],
+                text,
+            )
             text = _RE_VAR_SUB.sub(
                 lambda m: f" {_VI_LETTER[m[1].lower()]} {m[2].translate(_SUB_DIGITS)} ",
                 text,
@@ -634,7 +643,7 @@ def normalize_stem(text: str) -> str:
         text = _RE_MATH_SYM.sub(lambda m: f" {_MATH_SYMBOLS[m[1]]} ", text)
         has_eq = "=" in text
         text = _RE_MATH_OP.sub(
-            lambda m: {"+": " cộng ", "=": " bằng ", "<": " nhỏ hơn ", ">": " lớn hơn "}[m[1]],
+            lambda m: _MATH_ASCII_OP_MAP[m[1]],
             text,
         )
         if " - " in text:
