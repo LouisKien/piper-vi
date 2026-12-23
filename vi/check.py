@@ -117,7 +117,8 @@ class VietnameseTests(unittest.TestCase):
         self.assertEqual(ph("+84 912 345 678, 10-20°C"), ph("cộng tám bốn, chín một hai, ba bốn năm, sáu bảy tám, mười đến hai mươi độ xê"))
         self.assertEqual(ph("Đô♯, Si♭, Fa♮ ♪♫"), ph("Đô thăng, Si giáng, pha bình"))
         # Edge-case guards: labels vs units, million ranges, US currency commas, ISO dates/seconds, ASCII math subtraction, chemistry state
-        self.assertEqual(ph("Lớp 12A và 10B, phòng 5 H, khu 3 F, quốc lộ 1A, căn hộ 12A"), ph("Lớp mười hai a và mười bê, phòng năm hát, khu ba ép, quốc lộ một a, căn hộ mười hai a"))
+        self.assertEqual(ph("Lớp 12A, 12B và 12C, phòng 5 H, khu 3 F, quốc lộ 1A, căn hộ 12A"), ph("Lớp mười hai a, mười hai bê và mười hai xê, phòng năm hát, khu ba ép, quốc lộ một a, căn hộ mười hai a"))
+        self.assertEqual(ph("O(n²)"), ph("ô lớn của en bình phương"))
         self.assertEqual(ph("1.000.000-2.000.000đ"), ph("một triệu đến hai triệu đồng"))
         self.assertEqual(ph("$1,500 và $2,500,000"), ph("một nghìn năm trăm đô la và hai triệu năm trăm nghìn đô la"))
         self.assertEqual(ph("ngày 2026-05-12 lúc 08:30:45"), ph("ngày mười hai tháng năm năm hai nghìn không trăm hai mươi sáu lúc tám giờ ba mươi phút bốn mươi lăm giây"))

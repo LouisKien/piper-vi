@@ -425,6 +425,7 @@ class VietnamesePhonemizer:
 
     def _word(self, token: str) -> Iterator[Sequence[str]]:
         word = token.lower()
+        words: Sequence[str]
         if token in self.names:
             words = self.names[token]
         elif self.strict:

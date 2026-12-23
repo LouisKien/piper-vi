@@ -336,7 +336,7 @@ def main() -> None:
         Anything left out falls back to the command-line arguments, and then to
         the voice config. See /info for the defaults of the current voice.
         """
-        if not synthesis_lock.acquire(blocking=False):
+        if not synthesis_lock.acquire(blocking=False):  # pylint: disable=consider-using-with
             abort(429, "Voice busy")
         try:
             return render_audio()
@@ -388,6 +388,7 @@ def main() -> None:
 
         if voice is None:
             abort(404, "Unknown voice")
+        assert voice is not None
 
         defaults = voice_defaults(voice)
 
@@ -416,27 +417,34 @@ def main() -> None:
             )
             speaker_id = 0
 
-        syn_config = SynthesisConfig(
-            speaker_id=speaker_id,
-            length_scale=float(data.get("length_scale", defaults["length_scale"])),
-            noise_scale=float(data.get("noise_scale", defaults["noise_scale"])),
-            noise_w_scale=float(data.get("noise_w_scale", defaults["noise_w_scale"])),
-            sentence_silence=float(
-                data.get("sentence_silence", defaults["sentence_silence"])
-            ),
+        length_scale = float(data.get("length_scale", defaults["length_scale"]))
+        noise_scale = float(data.get("noise_scale", defaults["noise_scale"]))
+        noise_w_scale = float(data.get("noise_w_scale", defaults["noise_w_scale"]))
+        sentence_silence = float(
+            data.get("sentence_silence", defaults["sentence_silence"])
         )
 
-        if not (0.25 <= syn_config.length_scale <= 3 and
-                0 <= syn_config.noise_scale <= 2 and
-                0 <= syn_config.noise_w_scale <= 2 and
-                0 <= syn_config.sentence_silence <= 5):
+        if not (0.25 <= length_scale <= 3 and
+                0 <= noise_scale <= 2 and
+                0 <= noise_w_scale <= 2 and
+                0 <= sentence_silence <= 5):
             abort(400, "Invalid synthesis settings")
+
+        syn_config = SynthesisConfig(
+            speaker_id=speaker_id,
+            length_scale=length_scale,
+            noise_scale=noise_scale,
+            noise_w_scale=noise_w_scale,
+            sentence_silence=sentence_silence,
+        )
 
         _LOGGER.debug("Synthesizing text: '%s' with config=%s", text, syn_config)
         phonemes: List[str] = []
         alignments: List[Dict[str, Any]] = []
         start_time = time.monotonic()
-        wav_io = tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
+        wav_io = tempfile.SpooledTemporaryFile(  # pylint: disable=consider-using-with
+            max_size=1024 * 1024, mode="w+b"
+        )
         try:
             wav_file: wave.Wave_write = wave.open(wav_io, "wb")
             with wav_file:
@@ -470,12 +478,12 @@ def main() -> None:
             length = wav_io.tell()
             if length <= 44:
                 abort(422, "No audio produced")
-            last_synthesis = dict(
-                text="" if args.single_voice else text,
-                synthesize_seconds=synthesize_seconds,
-                phonemes=phonemes,
-                alignments=alignments,
-            )
+            last_synthesis = {
+                "text": "" if args.single_voice else text,
+                "synthesize_seconds": synthesize_seconds,
+                "phonemes": phonemes,
+                "alignments": alignments,
+            }
 
             wav_io.seek(0)
             response = send_file(wav_io, mimetype="audio/wav", conditional=False)

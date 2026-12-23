@@ -316,7 +316,7 @@ _RE_LEGAL_DOC = re.compile(r"\b(\d+)/(\d{4})/(NĐ-CP|QĐ-TTg|TT-BTC|TT-BYT|TT-BG
 _RE_MAP_SCALE = re.compile(r"(?<![\w.])1:(\d{1,3}(?:\.\d{3})+|\d{3,})(?!\d)")
 
 # Digital life: email, intl phone, versions, aspect ratios, 24/7, 5G/4K/3D, chip codes
-_RE_EMAIL = re.compile(r"\b([A-Za-z0-9._-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z]{2,})+)\b")
+_RE_EMAIL = re.compile(r"(?<![A-Za-z0-9._-])([A-Za-z0-9._-]{1,64})@([A-Za-z0-9-]{1,63}(?:\.[A-Za-z]{2,16}){1,6})\b")
 _RE_INTL_PHONE = re.compile(r"\+(\d{1,3})((?:[\s.-]\d{2,4}){2,3})\b")
 _RE_VER_V = re.compile(r"(?i)\b(?:phiên\s+bản\s+)?v(\d+(?:\.\d+)+)\b")
 _RE_VER_BARE = re.compile(r"(?<![\w.])(\d{1,2}(?:\.\d{1,2}){2,})(?![\w])")
@@ -340,7 +340,7 @@ _RE_VI_LABEL = re.compile(
     rf"(?i)\b({_VI_LABEL_WORDS})(\s+)(\d{{1,4}})\s*([A-Z])(?![\w\u0300-\u036f])"
 )
 _RE_VI_LABEL_CHAIN = re.compile(
-    rf"(?i)(\b(?:{_VI_LABEL_WORDS})\s+\d{{1,4}}\s+[a-zà-ỹđ]+\s+(?:và|hoặc|hay)\s+)(\d{{1,4}})\s*([A-Z])(?![\w\u0300-\u036f])"
+    rf"(?i)(\b(?:{_VI_LABEL_WORDS})\s+(?:\d{{1,4}}\s+[a-zà-ỹđ]+(?:,\s*|\s+(?:và|hoặc|hay)\s+))+)(\d{{1,4}})\s*([A-Z])(?![\w\u0300-\u036f])"
 )
 _RE_ASCII_SUB_VAR = re.compile(r"(?<![A-Za-zÀ-ỹđ])([a-zA-Z])\s+-\s+([a-zA-Z])(?![A-Za-zÀ-ỹđ])")
 _RE_ASCII_SUB_NUM = re.compile(r"(?<=\d)\s+-\s+(?=\d)")
@@ -349,9 +349,18 @@ _RE_UNARY_NEG_VAR = re.compile(
 )
 
 # Fast-path pre-checks so plain Vietnamese prose skips STEM/unit regexes.
-_RE_HAS_DIGIT = re.compile(r"[0-9⁰-⁹₀-₉]")
+_RE_HAS_DIGIT = re.compile(r"[0-9¹²³⁰-⁹₀-₉]")
+_STEM_TRIGGER_CHARS = "".join(
+    dict.fromkeys(
+        "".join(_PREFIX_CURRENCY)
+        + "".join(_GREEK)
+        + "".join(_FRACTIONS)
+        + "".join(_MATH_SYMBOLS)
+        + "°℃℉♩♪♫♬Ø§№&/@^+=<>·⋅→↑↓#|《》〈〉「」【】¹²³⁰⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉⁺⁻ⁿ"
+    )
+)
 _RE_HAS_STEM_CHAR = re.compile(
-    r"[$€£¥₩฿°℃℉±∓×÷−≈≠≤≥≡≅∼∝∞√∛∜∑∏∫∬∭∮∂∇∈∉⊂⊆⊄⊃⊇∪∩∅∀∃∄⇒⇔∴∵∧∨¬⊥∥∠∟△‰ħ⇌⇄ℕℤℚℝℂ♂♀©♯♭♮♩♪♫♬Ø§№&/@^+=<>·⋅→↑↓#\\|《》〈〉「」【】α-ωΑ-Ωϵϑµςϕ½-⅞⁰-⁹₀-₉⁺⁻ⁿ]"
+    "[" + re.escape(_STEM_TRIGGER_CHARS) + "]"
 )
 _RE_HAS_UPPER_CODE = re.compile(
     r"[A-ZÀ-ỸĐ]{2,}|[a-z][A-Z]|[A-Z]/[A-Z]|[A-ZÀ-ỸĐ][a-z]?\.(?:\s|\d)|\b(?:Node\.js|tk\.|tr\.\s*\d|O\()"
@@ -418,7 +427,7 @@ _RE_FRAC = re.compile(rf"({_FRAC_ALT})")
 _RE_MATH_SYM = re.compile(rf"({_MATH_ALT})")
 _RE_MATH_OP = re.compile(r"(?<=\S)\s*([+=<>])\s*(?=\S)")
 _RE_ASCII_VAR_OP = re.compile(
-    r"(?<![A-Za-zÀ-ỹđ])([a-zA-Z])(?=\s+(?:cộng|trừ|nhân|chia|bằng|khác|nhỏ hơn|lớn hơn|xấp xỉ|thuộc|vuông góc|song song|suy ra|tiến tới|tương đương|tỉ lệ|giao|hợp|và|hoặc))"
+    r"(?<![A-Za-z0-9À-ỹđ])([a-zA-Z])(?=\s+(?:cộng|trừ|nhân|chia|bằng|khác|nhỏ hơn|lớn hơn|xấp xỉ|thuộc|vuông góc|song song|suy ra|tiến tới|tương đương|tỉ lệ|giao|hợp|và|hoặc))"
 )
 _RE_OP_ASCII_VAR = re.compile(
     r"(\b(?:cộng|trừ|nhân|chia|bằng|khác|nhỏ hơn|lớn hơn|xấp xỉ|của|tiến tới|suy ra|tương đương|giao|hợp|phủ định|thuận với)\s+)([a-zA-Z])(?![A-Za-zÀ-ỹđ])"
@@ -496,10 +505,14 @@ def normalize_stem(text: str) -> str:
             text = _RE_LEGAL_DOC.sub(lambda m: f"{m[1]} trên {m[2]} {_DOMAIN_TERMS[m[3]]}", text)
         text = _RE_TK.sub("thế kỷ ", text)
     if has_stem:
-        text = _RE_VERSE_SLASH.sub(", ", text)
-        text = _RE_AMPERSAND.sub(" và ", text)
-        text = _RE_SECTION.sub(r"mục \1", text)
-        text = _RE_NUMERO.sub(r"số \1", text)
+        if "/" in text:
+            text = _RE_VERSE_SLASH.sub(", ", text)
+        if "&" in text:
+            text = _RE_AMPERSAND.sub(" và ", text)
+        if "§" in text:
+            text = _RE_SECTION.sub(r"mục \1", text)
+        if "№" in text:
+            text = _RE_NUMERO.sub(r"số \1", text)
     if has_digit:
         text = _RE_PAGE.sub(r"trang \1", text)
         if ":" in text:
@@ -510,7 +523,11 @@ def normalize_stem(text: str) -> str:
         # Protect Vietnamese class/room/section labels (e.g. Lớp 12 A, phòng 5 H, lớp 12A và 10B)
         # from single-letter SI units like A (ampere), H (henry), F (farad), C (coulomb).
         text = _RE_VI_LABEL.sub(lambda m: f"{m[1]}{m[2]}{m[3]} {_VI_LETTER[m[4].lower()]}", text)
-        text = _RE_VI_LABEL_CHAIN.sub(lambda m: f"{m[1]}{m[2]} {_VI_LETTER[m[3].lower()]}", text)
+        while True:
+            updated = _RE_VI_LABEL_CHAIN.sub(lambda m: f"{m[1]}{m[2]} {_VI_LETTER[m[3].lower()]}", text)
+            if updated == text:
+                break
+            text = updated
         if "+" in text:
             text = _RE_INTL_PHONE.sub(
                 lambda m: "cộng " + " ".join(_DIGITS[int(c)] for c in m[1]) + ", " + ", ".join(
@@ -651,17 +668,15 @@ def normalize_stem(text: str) -> str:
             lambda m: _MATH_ASCII_OP_MAP[m[1]],
             text,
         )
-        if " - " in text:
+        if has_eq and " - " in text:
             text = _RE_ASCII_SUB_VAR.sub(
                 lambda m: f"{_VI_LETTER[m[1].lower()]} trừ {_VI_LETTER[m[2].lower()]}",
                 text,
             )
-            if has_eq:
-                text = _RE_ASCII_SUB_NUM.sub(" trừ ", text)
+            text = _RE_ASCII_SUB_NUM.sub(" trừ ", text)
         if "-" in text:
             text = _RE_UNARY_NEG_VAR.sub(lambda m: f"âm {_VI_LETTER[m[1].lower()]}", text)
         text = _RE_ASCII_VAR_OP.sub(lambda m: _VI_LETTER[m[1].lower()], text)
         text = _RE_OP_ASCII_VAR.sub(lambda m: f"{m[1]}{_VI_LETTER[m[2].lower()]}", text)
 
     return _RE_MULTI_SPACE.sub(" ", text)
-
