@@ -76,7 +76,7 @@ class VietnameseTests(unittest.TestCase):
         self.assertEqual(ph("xấp xỉ 3,14."), ph("xấp xỉ ba phẩy mười bốn."))
         self.assertEqual(ph("0912.345.678"), ph("không chín một hai, ba bốn năm, sáu bảy tám"))
         self.assertEqual(ph("1.000.000.000"), ph("một tỷ"))
-        self.assertEqual(ph("10-20%"), ph("mười đến hai mươi phần trăm"))
+        self.assertEqual(ph("10-20%,"), ph("mười đến hai mươi phần trăm,"))
         self.assertEqual(ph("1,5-2,5"), ph("một phẩy năm đến hai phẩy năm"))
         self.assertEqual(ph("-5 - 10"), ph("âm năm đến mười"))
         self.assertEqual(ph("Chương IV và Thế kỷ XXI"), ph("Chương bốn và Thế kỷ hai mươi mốt"))
