@@ -99,6 +99,15 @@ class VietnameseTests(unittest.TestCase):
         self.assertEqual(ph("pH 7,4 và 120/80 mmHg"), ph("pê hát bảy phẩy bốn và một trăm hai mươi trên tám mươi mi li mét thủy ngân"))
         self.assertEqual(ph("ADN, mRNA, ATP"), ph("a đê en, mờ rờ en a, a tê pê"))
         self.assertEqual(ph("độ phóng đại 40× cho thấy ♂ và ♀"), ph("độ phóng đại bốn mươi lần cho thấy đực và cái"))
+        self.assertEqual(ph("5 − 3 = 2, 2 · 3 = 6, x^2"), ph("năm trừ ba bằng hai, hai nhân ba bằng sáu, ích bình phương"))
+        self.assertEqual(ph("25℃, 200 Wb, 1,5 N·m, 9,8 m·s⁻²"), ph("hai mươi lăm độ xê, hai trăm vê be, một phẩy năm niu tơn mét, chín phẩy tám mét trên giây bình phương"))
+        self.assertEqual(ph("Fe³⁺, SO₄²⁻, H⁺, OH⁻, CuSO₄·5H₂O"), ph("ép e ba cộng, ét ô bốn hai trừ, hát cộng, ô hát trừ, xê u ét ô bốn ngậm năm hát hai ô"))
+        self.assertEqual(ph("NaCl và HCl 0,5 M, 285 kJ/mol"), ph("en a xê lờ và hát xê lờ không phẩy năm mô la, hai trăm tám mươi lăm ki lô giun trên mon"))
+        self.assertEqual(ph("PCR, IgG, 50 ng/mL, 140 mEq/L, 10 mg/kg"), ph("pê xê rờ, i gờ gê, năm mươi na nô gam trên mi li lít, một trăm bốn mươi mi li đương lượng trên lít, mười mi li gam trên ki lô gam"))
+        self.assertEqual(ph("C++, C# trên .NET, O(n log n), 0xFF"), ph("xê cộng cộng, xê thăng trên đót nét, ô lớn của en lốc en, không ích ép ép"))
+        self.assertEqual(ph("208 TCN, TK XIX, Hoàng đế Louis XIV"), ph("hai trăm linh tám trước công nguyên, thế kỷ mười chín, Hoàng đế Louis mười bốn"))
+        self.assertEqual(ph("21°02′B, 105°51′Đ, 1:100.000, 35‰"), ph("hai mươi mốt độ hai phút bắc, một trăm linh năm độ năm mươi mốt phút đông, một chia một trăm nghìn, ba mươi lăm phần nghìn"))
+        self.assertEqual(ph("NXB Văn học, tr. 45, § 2"), ph("nhà xuất bản Văn học, trang bốn mươi lăm, mục hai"))
 
     def test_custom_names(self):
         with tempfile.TemporaryDirectory() as directory:

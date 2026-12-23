@@ -96,15 +96,15 @@ _INITIAL = dict(zip("B CH D DH F G HH JH K L M N NG P R S SH T TH V W Y Z ZH".sp
 _FINAL = {"M": "m", "N": "n", "NG": "ng", "K": "c", "G": "c", "D": "t",
           "T": "t", "P": "p", "B": "p", "S": "t", "Z": "t", "CH": "ch"}
 _CLUSTER = {"S": "sờ", "P": "pờ", "B": "bờ", "K": "cờ", "F": "phờ", "G": "gờ"}
-_ROMAN_VAL = {"I": 1, "V": 5, "X": 10}
+_ROMAN_VAL = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100}
 _SCALES = ("", "nghìn", "triệu", "tỷ")
 _RE_THOUS_DOT = re.compile(r"\d{1,3}(?:\.\d{3})+")
 _RE_THOUS_COMMA = re.compile(r"\d{1,3}(?:,\d{3}){2,}")
 _RE_INVISIBLE = re.compile(r"[\u00ad\u200b-\u200d\u2060\ufeff]")
 _RE_ELLIPSIS_MID = re.compile(r"(?:\.\.\.|…)(?=\s+[a-zà-ỹđ])")
 _RE_ROMAN = re.compile(
-    r"(?i)\b(chương|phần|tập|hồi|mục|quyển|thế\s+kỷ|thế\s+chiến|quận|cấp|loại|hạng|giai\s+đoạn|thời\s+kỳ|đợt|bước|bài|điều)(\s+)"
-    r"(?-i:(X{1,3}(?:IX|IV|V?I{0,3})|IX|IV|V?I{1,3}|V))\b"
+    r"(?i)\b((?:vua|hoàng\s+đế|nữ\s+hoàng|giáo\s+hoàng)\s+[A-ZÀ-ỸĐ][\wÀ-ỹđ-]+|chương|phần|tập|hồi|mục|quyển|thế\s+kỷ|thế\s+chiến|quận|cấp|loại|hạng|giai\s+đoạn|thời\s+kỳ|đợt|bước|bài|điều|khoản|khổ|cảnh|màn|đại\s+hội|hội\s+nghị|nghị\s+quyết|khóa|vua|hoàng\s+đế|giáo\s+hoàng|lần\s+thứ)(\s+)"
+    r"(?-i:(C|XC|XL|L?X{0,3}(?:IX|IV|V?I{0,3})))\b"
 )
 _RE_PHONE_DOT = re.compile(r"(?<![\d.])(0[1-9]\d{1,2}(?:\.\d{3,4}){1,2})(?!\d)")
 _RE_DATE_FULL = re.compile(r"\b(0?[1-9]|[12]\d|3[01])[/\-](0?[1-9]|1[0-2])[/\-]([12]\d{3})\b")
@@ -220,7 +220,7 @@ def _normalize_vi(text: str) -> str:
     # Mid-sentence hesitation ellipsis followed by lowercase becomes a comma pause.
     text = _RE_ELLIPSIS_MID.sub(",", text)
     # Contextual Roman numerals (e.g. Chương IV, Thế kỷ XXI, Quận I).
-    text = _RE_ROMAN.sub(lambda m: f"{m[1]}{m[2]}{_vi_int(str(_roman_to_int(m[3])))}", text)
+    text = _RE_ROMAN.sub(lambda m: f"{m[1]}{m[2]}{_vi_int(str(_roman_to_int(m[3])))}" if m[3] else m[0], text)
     # Dotted leading-zero digit groups (e.g. phone numbers 0912.345.678).
     text = _RE_PHONE_DOT.sub(
         lambda m: ", ".join(" ".join(_DIGITS[int(c)] for c in g) for g in m[1].split(".")),
