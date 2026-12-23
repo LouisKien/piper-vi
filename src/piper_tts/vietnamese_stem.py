@@ -354,7 +354,7 @@ _RE_HAS_STEM_CHAR = re.compile(
     r"[$€£¥₩฿°℃℉±∓×÷−≈≠≤≥≡≅∼∝∞√∛∜∑∏∫∬∭∮∂∇∈∉⊂⊆⊄⊃⊇∪∩∅∀∃∄⇒⇔∴∵∧∨¬⊥∥∠∟△‰ħ⇌⇄ℕℤℚℝℂ♂♀©♯♭♮♩♪♫♬Ø§№&/@^+=<>·⋅→↑↓#\\|《》〈〉「」【】α-ωΑ-Ωϵϑµςϕ½-⅞⁰-⁹₀-₉⁺⁻ⁿ]"
 )
 _RE_HAS_UPPER_CODE = re.compile(
-    r"[A-ZÀ-ỸĐ]{2,}|[A-ZÀ-ỸĐ][a-z]?\.(?:\s|\d)|(?:^|[\s(])(?:pH|pKa|pOH|mRNA|tRNA|rRNA|siRNA|miRNA|cDNA|cAMP|macOS|iOS|tk\.)|\btr\.\s*\d|\bO\("
+    r"[A-ZÀ-ỸĐ]{2,}|[a-z][A-Z]|[A-Z]/[A-Z]|[A-ZÀ-ỸĐ][a-z]?\.(?:\s|\d)|\b(?:Node\.js|tk\.|tr\.\s*\d|O\()"
 )
 
 # Finance: prefix/suffix currencies & colloquial Vietnamese money (50k, 15tr, 2tr5)

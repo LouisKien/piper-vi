@@ -25,8 +25,12 @@ def fetch(name, expected):
         return
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         path = Path(tmp) / name
-        subprocess.run(["curl", "-fSL", "--retry", "3", "--connect-timeout", "20",
-                        BASE + name, "-o", str(path)], check=True)
+        subprocess.run(
+            ["curl", "-fSL", "--retry", "3", "--connect-timeout", "20",
+             "--speed-time", "30", "--speed-limit", "1024", "--max-time", "300",
+             BASE + name, "-o", str(path)],
+            check=True,
+        )
         if digest(path) != expected:
             raise ValueError(f"SHA-256 mismatch for {name}")
         path.replace(target)

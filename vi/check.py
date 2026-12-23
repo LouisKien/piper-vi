@@ -124,6 +124,25 @@ class VietnameseTests(unittest.TestCase):
         self.assertEqual(ph("5 - 3 = 2, a - b = c, -x + y = 0"), ph("năm trừ ba bằng hai, a trừ bê bằng xê, âm ích cộng i bằng không"))
         self.assertEqual(ph("50% - 60%"), ph("năm mươi phần trăm đến sáu mươi phần trăm"))
         self.assertEqual(ph("CO(NH₂)₂"), ph("xê ô en hát hai hai lần"))
+        # Exhaustive invariant: every table entry must pass strict-VI and never be bypassed by fast-path.
+        from piper_tts import vietnamese_stem as stem
+        strict_ph = PiperVoice(self.voice.session, self.voice.config, strict=True).phonemize
+        for tbl in (
+            stem._VI_LETTER, stem._COMPASS, stem._PREFIX_CURRENCY, stem._SUFFIX_CURRENCY,
+            stem._TLD_READ, stem._SOLFEGE, stem._GREEK, stem._FRACTIONS,
+            stem._MATH_SYMBOLS, stem._COMPOUND_DOT_SUP_UNITS, stem._UNITS_CS, stem._DOMAIN_TERMS,
+        ):
+            for val in tbl.values():
+                self.assertTrue(strict_ph(val), val)
+        for key, expected in stem._DOMAIN_TERMS.items():
+            self.assertIn(expected, stem.normalize_stem(f"xem {key} nhé"), key)
+        for key in stem._PLAIN_CHEM:
+            self.assertIn(stem._spell_chem_group(key), stem.normalize_stem(f"chất {key} này"), key)
+        for key, expected in stem._UNITS_CS.items():
+            self.assertIn(expected, stem.normalize_stem(f"đạt 5 {key} nhé"), key)
+        for key, expected in stem._COMPOUND_DOT_SUP_UNITS.items():
+            self.assertIn(expected, stem.normalize_stem(f"đạt 5 {key} nhé"), key)
+        self.assertIn("pê hát", stem.normalize_stem("chữ “pH” này"))
 
     def test_custom_names(self):
         with tempfile.TemporaryDirectory() as directory:
