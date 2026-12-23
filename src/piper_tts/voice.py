@@ -158,7 +158,7 @@ def _with_sentence_silence(
     the silence is aligned to a "_" phoneme so that alignments still add up to
     the audio.
     """
-    prev_phonemes: list[str] = []
+    prev_phonemes: Sequence[str] = ()
     for i, audio_chunk in enumerate(audio_chunks):
         if (i > 0) and (syn_config.sentence_silence > 0):
             # Mid-sentence clause splits already carry VITS comma tail silence;
@@ -188,7 +188,7 @@ def _with_sentence_silence(
                 ),
             )
 
-        prev_phonemes = audio_chunk.phonemes
+        prev_phonemes = getattr(audio_chunk, "phonemes", None) or ()
         yield audio_chunk
 
 
