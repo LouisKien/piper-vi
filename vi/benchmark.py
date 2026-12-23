@@ -96,7 +96,7 @@ def worker(args):
                 size += len(chunk.audio_int16_bytes)
                 count += 1
             if count == old:
-                raise ValueError(f"No speech on line {i}")
+                continue
             lat.append((time.monotonic() - t) * 1000)
         elapsed = time.monotonic() - start
         if not count:

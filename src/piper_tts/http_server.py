@@ -1,10 +1,10 @@
 """Flask web server with HTTP API for Piper."""
 
 import argparse
-import tempfile
-import threading
 import json
 import logging
+import tempfile
+import threading
 import time
 import wave
 from pathlib import Path

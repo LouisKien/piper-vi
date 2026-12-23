@@ -4,8 +4,8 @@ import json
 import logging
 import os
 import re
-from functools import lru_cache
 import unicodedata as ud
+from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
 from typing import Container, Iterable, Iterator, Optional, Sequence, Union
@@ -134,6 +134,23 @@ _RE_ASCII_DIGIT = re.compile(r"\d")
 _RE_ROMAN_CHAR = re.compile(r"[IVXLC]")
 _RE_DEC_SPLIT = re.compile(r"[.,]")
 _RE_LEXICON_KEY = re.compile(r"\w+")
+_RE_LEX_HOLD = re.compile(r"\ue000([\ue010-\ue029]+)\ue001")
+
+
+def _pua_encode(index: int) -> str:
+    chars = []
+    while True:
+        index, rem = divmod(index, 26)
+        chars.append(chr(0xE010 + rem))
+        if not index:
+            return "\ue000" + "".join(reversed(chars)) + "\ue001"
+
+
+def _pua_decode(code: str) -> int:
+    val = 0
+    for ch in code:
+        val = val * 26 + (ord(ch) - 0xE010)
+    return val
 
 
 def _roman_to_int(s: str) -> int:
@@ -385,11 +402,20 @@ class VietnamesePhonemizer:
             except ValueError as exc:
                 raise ValueError(f"Invalid lexicon entry {key!r}: {exc}") from exc
         self.names = MappingProxyType({k: tuple(v) for k, v in names.items()})
+        self._lex_re = (
+            re.compile(
+                r"(?<![\w\u0300-\u036f])("
+                + "|".join(re.escape(k) for k in sorted(self.names, key=len, reverse=True))
+                + r")(?![\w\u0300-\u036f])"
+            )
+            if self.names
+            else None
+        )
         # A per-instance bounded cache, without a reference back to the voice.
         inventory = self.symbols
 
         @lru_cache(maxsize=4096)
-        def encode(word):
+        def encode(word: str) -> tuple[str, ...]:
             try:
                 return tuple(_syllable(word, inventory))
             except ValueError:
@@ -434,7 +460,19 @@ class VietnamesePhonemizer:
     def iter_sentences(self, text: str) -> Iterator[list[str]]:
         """Keep only the current sentence. Limit repeated punctuation and words."""
         if not self.strict:
-            text = _normalize_vi(text)
+            if self._lex_re is not None:
+                saved: list[str] = []
+
+                def _hold(m: re.Match[str]) -> str:
+                    saved.append(m[0])
+                    return _pua_encode(len(saved) - 1)
+
+                text = self._lex_re.sub(_hold, text)
+                text = _normalize_vi(text)
+                if saved:
+                    text = _RE_LEX_HOLD.sub(lambda m: saved[_pua_decode(m[1])], text)
+            else:
+                text = _normalize_vi(text)
         tokens: list[str] = []
         count = 0
         break_at: Optional[tuple[int, int]] = None

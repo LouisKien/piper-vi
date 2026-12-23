@@ -1,9 +1,9 @@
 """Install the pinned voice, independently of the Piper source."""
 import hashlib
 import json
-from pathlib import Path
 import subprocess
 import tempfile
+from pathlib import Path
 
 BASE = "https://huggingface.co/datasets/lamyaya88a/tts-ngochuyen-v2/resolve/bb23275bb1468d573e71b3a9584cb1e28e614e11/"
 ROOT = Path(__file__).resolve().parents[1] / ".voices"
@@ -34,8 +34,8 @@ def fetch(name, expected):
 
 def install():
     ROOT.mkdir(exist_ok=True)
-    for name, digest in DIGESTS.items():
-        fetch(name, digest)
+    for name, expected in DIGESTS.items():
+        fetch(name, expected)
     cfg = {
         "audio": {"sample_rate": 22050}, "espeak": {"voice": "vi"},
         "phoneme_type": "vietnamese", "num_symbols": 256, "num_speakers": 1,

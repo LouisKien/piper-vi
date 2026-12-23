@@ -117,7 +117,7 @@ class VietnameseTests(unittest.TestCase):
         self.assertEqual(ph("+84 912 345 678, 10-20°C"), ph("cộng tám bốn, chín một hai, ba bốn năm, sáu bảy tám, mười đến hai mươi độ xê"))
         self.assertEqual(ph("Đô♯, Si♭, Fa♮ ♪♫"), ph("Đô thăng, Si giáng, pha bình"))
         # Edge-case guards: labels vs units, million ranges, US currency commas, ISO dates/seconds, ASCII math subtraction, chemistry state
-        self.assertEqual(ph("Lớp 12A và 10B, phòng 5 H, khu 3 F"), ph("Lớp mười hai a và mười bê, phòng năm hát, khu ba ép"))
+        self.assertEqual(ph("Lớp 12A và 10B, phòng 5 H, khu 3 F, quốc lộ 1A, căn hộ 12A"), ph("Lớp mười hai a và mười bê, phòng năm hát, khu ba ép, quốc lộ một a, căn hộ mười hai a"))
         self.assertEqual(ph("1.000.000-2.000.000đ"), ph("một triệu đến hai triệu đồng"))
         self.assertEqual(ph("$1,500 và $2,500,000"), ph("một nghìn năm trăm đô la và hai triệu năm trăm nghìn đô la"))
         self.assertEqual(ph("ngày 2026-05-12 lúc 08:30:45"), ph("ngày mười hai tháng năm năm hai nghìn không trăm hai mươi sáu lúc tám giờ ba mươi phút bốn mươi lăm giây"))
@@ -128,11 +128,13 @@ class VietnameseTests(unittest.TestCase):
     def test_custom_names(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "names.json"
-            path.write_text('{"Louis": "lu ích"}', encoding="utf-8")
+            path.write_text('{"Louis": "lu ích", "ATP": "ây ti pi", "M4": "em bốn"}', encoding="utf-8")
             with patch.dict(os.environ, PIPER_VI_LEXICON=str(path)):
                 ph = PiperVoice(self.voice.session, self.voice.config).phonemize
                 self.assertEqual(ph("Louis"), ph("lu ích"))
                 self.assertNotEqual(ph("louis"), ph("lu ích"))
+                # Custom lexicon entries take precedence over built-in STEM/code normalization.
+                self.assertEqual(ph("ATP và M4"), ph("ây ti pi và em bốn"))
 
     def test_lexicon_snapshot(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -214,6 +216,14 @@ class VietnameseTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             with wave.open(str(out)) as wav:
                 self.assertGreater(wav.getnframes(), 100)
+            # --output-dir skips separator lines safely in normal mode.
+            out_dir = Path(directory) / "dir_out"
+            dir_cmd = [sys.executable, "-m", "piper_tts", "-m",
+                       str(ROOT / "ngoc_huyen_best.onnx"), "-d", str(out_dir), "--threads", "2"]
+            dir_res = subprocess.run(dir_cmd, input="Xin chào.\n---\nMai về.\n", encoding="utf-8",
+                                     capture_output=True, env=dict(os.environ, PYTHONUTF8="1"), timeout=90)
+            self.assertEqual(dir_res.returncode, 0, dir_res.stderr)
+            self.assertEqual(len(list(out_dir.glob("*.wav"))), 2)
 
     def test_http_limits(self):
         try:

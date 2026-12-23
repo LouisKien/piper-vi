@@ -331,11 +331,16 @@ _RE_DIAMETER = re.compile(r"Ø\s*(\d+(?:[.,]\d+)?)")
 _SOLFEGE = {"do": "đô", "re": "rê", "mi": "mi", "fa": "pha", "sol": "son", "la": "la", "si": "si"}
 _RE_SOLFEGE_ACC = re.compile(r"(?i)(?<![A-Za-zÀ-ỹđ])(do|re|mi|fa|sol|la|si)([♯♭♮])")
 _RE_NOTE_ACC = re.compile(r"(?<![A-Za-zÀ-ỹđ])([A-G])([♯♭♮])")
+_VI_LABEL_WORDS = (
+    r"quốc\s+lộ|tỉnh\s+lộ|khu\s+phố|chung\s+cư|căn\s+hộ|lớp|phòng|tầng|lầu|"
+    r"khu|tòa|số|nhà|đường|phố|cổng|cửa|lô|ghế|bàn|dãy|hạng|loại|nhóm|tổ|đội|"
+    r"câu|bài|đề|mã|hẻm|ngõ|ngách|khối"
+)
 _RE_VI_LABEL = re.compile(
-    r"(?i)\b(lớp|phòng|tầng|khu|tòa|số|nhà|cổng|cửa|lô|ghế|bàn|dãy|hạng|loại|nhóm|tổ|đội|câu|bài|đề|mã|hẻm|ngõ|khối)(\s+)(\d{1,4})\s*([A-Z])(?![\w\u0300-\u036f])"
+    rf"(?i)\b({_VI_LABEL_WORDS})(\s+)(\d{{1,4}})\s*([A-Z])(?![\w\u0300-\u036f])"
 )
 _RE_VI_LABEL_CHAIN = re.compile(
-    r"(?i)(\b(?:lớp|phòng|tầng|khu|tòa|số|nhà|cổng|cửa|lô|ghế|bàn|dãy|hạng|loại|nhóm|tổ|đội|câu|bài|đề|mã|hẻm|ngõ|khối)\s+\d{1,4}\s+[a-zà-ỹđ]+\s+(?:và|hoặc|hay)\s+)(\d{1,4})\s*([A-Z])(?![\w\u0300-\u036f])"
+    rf"(?i)(\b(?:{_VI_LABEL_WORDS})\s+\d{{1,4}}\s+[a-zà-ỹđ]+\s+(?:và|hoặc|hay)\s+)(\d{{1,4}})\s*([A-Z])(?![\w\u0300-\u036f])"
 )
 _RE_ASCII_SUB_VAR = re.compile(r"(?<![A-Za-zÀ-ỹđ])([a-zA-Z])\s+-\s+([a-zA-Z])(?![A-Za-zÀ-ỹđ])")
 _RE_ASCII_SUB_NUM = re.compile(r"(?<=\d)\s+-\s+(?=\d)")

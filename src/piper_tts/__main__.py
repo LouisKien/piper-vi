@@ -1,15 +1,16 @@
 """Piper main script."""
 
 import argparse
+import itertools
 import logging
 import os
-from contextlib import contextmanager
 import shutil
 import sys
 import tempfile
 import time
 import wave
 from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -272,6 +273,11 @@ def main() -> None:
 
         written = False
         for line in lines():
+            chunks = iter(voice.synthesize(line, syn_config))
+            first = next(chunks, None)
+            if first is None:
+                if require_audio:
+                    continue
             if args.output_dir_naming == "text":
                 # WAV file is named after input text (may overwrite).
                 # Leave room for .wav in the 255 byte limit of file names.
@@ -285,7 +291,19 @@ def main() -> None:
                 wav_path = output_dir / f"{last_timestamp}.wav"
 
             with _atomic_wav(wav_path, require_audio) as wav_file:
-                voice.synthesize_wav(line, wav_file, syn_config)
+                wav_file.setframerate(voice.config.sample_rate)
+                wav_file.setsampwidth(2)
+                wav_file.setnchannels(1)
+                if first is not None:
+                    for audio_chunk in _with_sentence_silence(
+                        itertools.chain([first], chunks), syn_config
+                    ):
+                        pcm = audio_chunk.audio_int16_bytes
+                        if wav_file.getnframes() * 2 + len(pcm) > 0xFFFFFFFF - 36:
+                            raise ValueError(
+                                "WAV exceeds RIFF limit. Split into chapters or use --output-raw"
+                            )
+                        wav_file.writeframes(pcm)
 
             written = True
             _LOGGER.info("Wrote %s", wav_path)
