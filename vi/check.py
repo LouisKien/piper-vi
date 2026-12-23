@@ -263,7 +263,8 @@ class VietnameseTests(unittest.TestCase):
             with patch.object(sys, "argv", argv_strict), patch.object(http_server.Flask, "run", autospec=True) as run2:
                 http_server.main()
             with run2.call_args.args[0].test_client() as strict_client:
-                self.assertEqual(strict_client.post("/synthesize", json={"text": "Zed."}).status_code, 200)
+                with strict_client.post("/synthesize", json={"text": "Zed."}) as r:
+                    self.assertEqual(r.status_code, 200)
                 self.assertEqual(strict_client.post("/synthesize", json={"text": "năm 2026"}).status_code, 400)
 
     def test_audio(self):
