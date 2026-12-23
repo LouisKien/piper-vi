@@ -71,6 +71,8 @@ def _repair_vi(word: str, symbols: Container[str]) -> Optional[list[str]]:
     if not bare or not bare.isalpha():
         return None
     fixed_bare = bare.replace("ưo", "ươ")
+    if fixed_bare == bare and "uơ" in bare:
+        fixed_bare = bare.replace("uơ", "ươ")
     if len(tones) <= 1 and fixed_bare == bare:
         return None
     return _encode_bare(fixed_bare, tones[0] if tones else "ngang", symbols)
@@ -277,8 +279,8 @@ def _normalize_vi(text: str) -> str:
         if ":" in text:
             text = _RE_TIME_COLON.sub(
                 lambda m: f"{_vi_int(str(int(m[1])))} giờ"
-                + ("" if int(m[2]) == 0 and not m[3] else f" {_vi_int(str(int(m[2])))} phút")
-                + (f" {_vi_int(str(int(m[3])))} giây" if m[3] else ""),
+                + ("" if int(m[2]) == 0 and (not m[3] or int(m[3]) == 0) else f" {_vi_int(str(int(m[2])))} phút")
+                + (f" {_vi_int(str(int(m[3])))} giây" if m[3] and int(m[3]) else ""),
                 text,
             )
         if "-" in text or "–" in text or "—" in text:
@@ -471,7 +473,10 @@ class VietnamesePhonemizer:
                 text = self._lex_re.sub(_hold, text)
                 text = _normalize_vi(text)
                 if saved:
-                    text = _RE_LEX_HOLD.sub(lambda m: saved[_pua_decode(m[1])], text)
+                    text = _RE_LEX_HOLD.sub(
+                        lambda m: saved[idx] if (idx := _pua_decode(m[1])) < len(saved) else m[0],
+                        text,
+                    )
             else:
                 text = _normalize_vi(text)
         tokens: list[str] = []

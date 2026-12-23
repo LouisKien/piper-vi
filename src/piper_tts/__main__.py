@@ -180,9 +180,9 @@ def main() -> None:
     else:
         # Input text from args or stdin
         texts: Iterable[str]
+        if unknown_args and unknown_args[0] == "--":
+            unknown_args = unknown_args[1:]
         if unknown_args:
-            if unknown_args[0] == "--":
-                unknown_args = unknown_args[1:]
             texts = [" ".join(unknown_args)]
         else:
             texts = sys.stdin

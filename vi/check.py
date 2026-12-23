@@ -72,6 +72,7 @@ class VietnameseTests(unittest.TestCase):
         self.assertEqual(ph("75%"), ph("bảy mươi lăm phần trăm"))
         self.assertEqual(ph("14h30"), ph("mười bốn giờ ba mươi phút"))
         self.assertEqual(ph("08:30"), ph("tám giờ ba mươi phút"))
+        self.assertEqual(ph("08:05:00 và 08:00:00"), ph("tám giờ năm phút và tám giờ"))
         self.assertEqual(ph("12/05/2026"), ph("mười hai tháng năm năm hai nghìn không trăm hai mươi sáu"))
         self.assertEqual(ph("Ngày 30/4 và 2/9"), ph("Ngày ba mươi tháng tư và hai tháng chín"))
         self.assertEqual(ph("xấp xỉ 3,14."), ph("xấp xỉ ba phẩy mười bốn."))
@@ -164,6 +165,8 @@ class VietnameseTests(unittest.TestCase):
                 self.assertNotEqual(ph("louis"), ph("lu ích"))
                 # Custom lexicon entries take precedence over built-in STEM/code normalization.
                 self.assertEqual(ph("ATP và M4"), ph("ây ti pi và em bốn"))
+                # Raw PUA sentinel bytes in input must never crash placeholder restoration.
+                self.assertEqual(ph("ATP \ue000\ue029\ue001"), ph("ây ti pi"))
 
     def test_lexicon_snapshot(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -196,7 +199,7 @@ class VietnameseTests(unittest.TestCase):
             self.assertEqual(ph("---"), [])
         self.assertEqual(ph("ng\u200bười đư\u00adợc"), ph("người được"))
         with self.assertLogs("piper_tts.phonemize_vietnamese", level="WARNING"):
-            self.assertEqual(ph("Tôi đưọc nghỉ, má\u0300 ơi."), ph("Tôi được nghỉ, má ơi."))
+            self.assertEqual(ph("Tôi đưọc gặp nguời bạn, má\u0300 ơi."), ph("Tôi được gặp người bạn, má ơi."))
         self.assertEqual(ph("Café"), ph("cafe"))
         strict_ph = PiperVoice(self.voice.session, self.voice.config, strict=True).phonemize
         with self.assertRaises(ValueError):
@@ -245,6 +248,9 @@ class VietnameseTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             with wave.open(str(out)) as wav:
                 self.assertGreater(wav.getnframes(), 100)
+            # Trailing '--' with nothing after it still reads text from stdin.
+            dash_res = run("Xin chào.\n", "--")
+            self.assertEqual(dash_res.returncode, 0, dash_res.stderr)
             # --output-dir skips separator lines safely in normal mode.
             out_dir = Path(directory) / "dir_out"
             dir_cmd = [sys.executable, "-m", "piper_tts", "-m",
@@ -328,6 +334,7 @@ class VietnameseTests(unittest.TestCase):
         with http_server.create_app(args_open).test_client() as open_client:
             self.assertEqual(open_client.post("/download", data=b"{bad json").status_code, 400)
             self.assertEqual(open_client.post("/download", json={}).status_code, 400)
+            self.assertEqual(open_client.post("/download", json={"voice": "../evil"}).status_code, 400)
 
     def test_audio(self):
         with wave.open(str(ROOT / "demo.wav")) as wav:

@@ -336,8 +336,8 @@ def create_app(args: argparse.Namespace) -> Flask:
         if not isinstance(data, dict):
             abort(400, "Expected a JSON object")
         model_id = data.get("voice")
-        if not model_id:
-            abort(400, "voice is required")
+        if not isinstance(model_id, str) or not model_id or any(c in model_id for c in ("/", "\\", ":", "\0")):
+            abort(400, "Invalid voice ID")
 
         force_redownload = data.get("force_redownload", False)
         return download_voice(model_id, download_dir, force_redownload=force_redownload)
