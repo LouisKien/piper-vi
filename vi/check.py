@@ -88,6 +88,18 @@ class VietnameseTests(unittest.TestCase):
         self.assertEqual(ph("git"), ph("ghít"))
         self.assertEqual(ph("studio"), ph("sờ tu đi ô"))
 
+    def test_stem_normalization(self):
+        ph = self.voice.phonemize
+        self.assertEqual(ph("α + β = 90°"), ph("an pha cộng bê ta bằng chín mươi độ"))
+        self.assertEqual(ph("√2 ≈ 1,414"), ph("căn bậc hai của hai xấp xỉ một phẩy bốn một bốn"))
+        self.assertEqual(ph("9,8 m/s²"), ph("chín phẩy tám mét trên giây bình phương"))
+        self.assertEqual(ph("3 × 10⁸ m/s"), ph("ba nhân mười mũ tám mét trên giây"))
+        self.assertEqual(ph("20 m², 25°C, 100 Ω"), ph("hai mươi mét vuông, hai mươi lăm độ xê, một trăm ôm"))
+        self.assertEqual(ph("H₂O + CO₂ ⇌ H₂CO₃"), ph("hát hai ô cộng xê ô hai thuận nghịch hát hai xê ô ba"))
+        self.assertEqual(ph("pH 7,4 và 120/80 mmHg"), ph("pê hát bảy phẩy bốn và một trăm hai mươi trên tám mươi mi li mét thủy ngân"))
+        self.assertEqual(ph("ADN, mRNA, ATP"), ph("a đê en, mờ rờ en a, a tê pê"))
+        self.assertEqual(ph("độ phóng đại 40× cho thấy ♂ và ♀"), ph("độ phóng đại bốn mươi lần cho thấy đực và cái"))
+
     def test_custom_names(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "names.json"
@@ -123,7 +135,7 @@ class VietnameseTests(unittest.TestCase):
         with self.assertLogs("piper_tts.phonemize_vietnamese", level="WARNING"):
             self.assertEqual(ph("chào你 bạn."), ph("chào bạn."))
         with self.assertLogs("piper_tts.phonemize_vietnamese", level="WARNING"):
-            self.assertEqual(ph("ViệtαNam"), ph("Việt Nam"))
+            self.assertEqual(ph("ViệtБNam"), ph("Việt Nam"))
         with self.assertLogs("piper_tts.phonemize_vietnamese", level="WARNING"):
             self.assertEqual(ph("---"), [])
         self.assertEqual(ph("ng\u200bười đư\u00adợc"), ph("người được"))

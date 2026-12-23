@@ -10,6 +10,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Container, Iterable, Iterator, Optional, Union
 
+from .vietnamese_stem import normalize_stem
+
 _LOG = logging.getLogger(__name__)
 _TONES = {"\u0301": "sac", "\u0300": "huyen", "\u0309": "hoi",
           "\u0303": "nga", "\u0323": "nang"}
@@ -97,7 +99,7 @@ _CLUSTER = {"S": "sờ", "P": "pờ", "B": "bờ", "K": "cờ", "F": "phờ", "G
 _ROMAN_VAL = {"I": 1, "V": 5, "X": 10}
 _SCALES = ("", "nghìn", "triệu", "tỷ")
 _RE_THOUS_DOT = re.compile(r"\d{1,3}(?:\.\d{3})+")
-_RE_THOUS_COMMA = re.compile(r"\d{1,3}(?:,\d{3})+")
+_RE_THOUS_COMMA = re.compile(r"\d{1,3}(?:,\d{3}){2,}")
 _RE_INVISIBLE = re.compile(r"[\u00ad\u200b-\u200d\u2060\ufeff]")
 _RE_ELLIPSIS_MID = re.compile(r"(?:\.\.\.|…)(?=\s+[a-zà-ỹđ])")
 _RE_ROMAN = re.compile(
@@ -119,7 +121,7 @@ _RE_RANGE = re.compile(
     r"(?<![\w.,])(-?\d+(?:[.,]\d+)?)\s*[-–—]\s*(-?\d+(?:[.,]\d+)?)(%?)(?![\w]|(?:\.\d)|(?:,\d))"
 )
 _RE_PCT = re.compile(r"(?<![\w.,-])(-?\d+(?:[.,]\d+)?)\s*%")
-_RE_THOUS = re.compile(r"(?<![\w.,])(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+)(?![\w])")
+_RE_THOUS = re.compile(r"(?<![\w.,])(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3}){2,})(?![\w])")
 _RE_DEC = re.compile(r"(?<![\w.,-])(-?\d+[.,]\d+)(?![\w])")
 _RE_NEG = re.compile(r"(?<![\w.,-])(-\d{1,32})(?![\w])")
 _RE_INT = re.compile(r"\b(\d{1,32})\b")
@@ -214,6 +216,7 @@ def _normalize_vi(text: str) -> str:
     text = _RE_INVISIBLE.sub("", text)
     if not text.isascii():
         text = ud.normalize("NFC", text)
+    text = normalize_stem(text)
     # Mid-sentence hesitation ellipsis followed by lowercase becomes a comma pause.
     text = _RE_ELLIPSIS_MID.sub(",", text)
     # Contextual Roman numerals (e.g. Chương IV, Thế kỷ XXI, Quận I).
