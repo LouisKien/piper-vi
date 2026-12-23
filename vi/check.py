@@ -134,6 +134,11 @@ class VietnameseTests(unittest.TestCase):
         self.assertEqual(ph(r"Góc $\alpha + \beta = 90^\circ$"), ph("Góc an pha cộng bê ta bằng chín mươi độ"))
         self.assertEqual(ph(r"$10^{-3} + x^{2}$"), ph("mười mũ âm ba cộng ích bình phương"))
         self.assertEqual(ph(r"$\sqrt[3]{8} = 2$ và $100\%$"), ph("căn bậc ba của tám bằng hai và một trăm phần trăm"))
+        self.assertEqual(ph(r"$$\frac{a}{b}$$"), ph("a phần bê"))
+        self.assertEqual(ph(r"$\sin(x) + \cos(x) = \ln(e)$"), ph("sin ích cộng cốt ích bằng lốc tự nhiên e"))
+        self.assertEqual(ph("> Trích dẫn một.\n> Trích dẫn hai."), ph("Trích dẫn một.\nTrích dẫn hai."))
+        self.assertEqual(ph("Giá ~~500.000đ~~ còn 50$, xem www.example.com."), ph("Giá năm trăm nghìn đồng còn năm mươi đô la, xem liên kết example chấm com."))
+        self.assertEqual(ph("Hệ số α₁, β₂, λ₀"), ph("Hệ số an pha một, bê ta hai, lam đa không"))
         # Exhaustive invariant: every table entry must pass strict-VI and never be bypassed by fast-path.
         from piper_tts import vietnamese_stem as stem
         strict_ph = PiperVoice(self.voice.session, self.voice.config, strict=True).phonemize

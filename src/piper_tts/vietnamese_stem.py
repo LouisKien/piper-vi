@@ -30,6 +30,7 @@ _PREFIX_CURRENCY = {
 }
 _SUFFIX_CURRENCY = {
     "vnđ": "đồng", "vnd": "đồng", "đ": "đồng", "₫": "đồng",
+    "$": "đô la", "€": "ơ rô", "£": "bảng anh", "¥": "yên nhật", "₩": "uôn", "฿": "bạt thái",
     "usd": "đô la", "eur": "ơ rô", "gbp": "bảng anh", "jpy": "yên nhật",
     "krw": "uôn", "cny": "nhân dân tệ", "ndt": "nhân dân tệ",
     "thb": "bạt thái", "aud": "đô la úc", "sgd": "đô la sinh ga po",
@@ -57,6 +58,8 @@ _LATEX_CMDS = {
     "angle": "góc", "degree": "độ", "circ": "độ",
     "land": "và", "lor": "hoặc", "neg": "phủ định",
     "therefore": "suy ra", "because": "vì",
+    "sin": "sin", "cos": "cốt", "tan": "tang", "cot": "cô tang",
+    "log": "lốc", "ln": "lốc tự nhiên", "lim": "giới hạn",
     "alpha": "an pha", "beta": "bê ta", "gamma": "gam ma", "delta": "đen ta",
     "Delta": "đen ta", "epsilon": "ép xi lon", "varepsilon": "ép xi lon",
     "zeta": "dê ta", "eta": "ê ta", "theta": "thê ta", "vartheta": "thê ta",
@@ -335,15 +338,19 @@ _SUF_CUR_ALT = "|".join(re.escape(k) for k in sorted(_SUFFIX_CURRENCY, key=len, 
 # Typography, music notes, citations, legal doc numbers
 _RE_DECORATIVE = re.compile(r"[《》〈〉「」【】♩♪♫♬]")
 _RE_MD_HEADING = re.compile(r"(?m)^\s*#{1,6}\s+")
+_RE_MD_QUOTE = re.compile(r"(?m)^\s*>\s+")
+_RE_MD_TABLE_SEP = re.compile(r"(?m)^[ \t]{0,8}\|(?:[ \t]{0,8}:?-{3,20}:?[ \t]{0,8}\|)+[ \t]{0,8}$")
+_RE_MD_TABLE_PIPE = re.compile(r"[ \t]{0,8}\|[ \t]{0,8}")
 _RE_MD_BULLET = re.compile(r"(?m)^\s*[-*•]\s+")
 _RE_MD_LINK = re.compile(r"\[([^\[\]]{1,200})\]\(https?://[^)\s]{1,500}\)")
 _RE_URL = re.compile(
-    r"https?://(?:www\.)?([A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,5})(?::\d{1,5})?(?:/[^\s<>)\"']{0,500})?"
+    r"(?:https?://(?:www\.)?|(?<![\w.])www\.)([A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,5})(?::\d{1,5})?(?:/[^\s<>)\"']{0,500})?"
 )
 _RE_MD_CODE = re.compile(r"`([^`\n]{1,200})`")
 _RE_MD_BOLD = re.compile(r"\*\*([^*\n]{1,200})\*\*")
+_RE_MD_STRIKE = re.compile(r"~~([^~\n]{1,200})~~")
 _RE_MD_ITALIC = re.compile(r"(?<!\w)\*([^*\s][^*\n]{0,198}?)\*(?!\w)")
-_RE_LATEX_DOLLAR = re.compile(r"\$([^$\n]{0,200}(?:\\|\^\{)[^$\n]{0,200})\$")
+_RE_LATEX_DOLLAR = re.compile(r"\$\$?([^$\n]{0,200}(?:\\|\^\{)[^$\n]{0,200})\$\$?")
 _RE_LATEX_DELIM = re.compile(r"\\[\(\)\[\]]")
 _RE_LATEX_TEXT = re.compile(r"\\(?:text|mathrm|mathbf|mathit)\{([^{}]{1,80})\}")
 _RE_LATEX_DEG = re.compile(r"\^\s*\{?\s*\\(?:circ|degree)\s*\}?")
@@ -404,19 +411,19 @@ _STEM_TRIGGER_CHARS = "".join(
         + "".join(_GREEK)
         + "".join(_FRACTIONS)
         + "".join(_MATH_SYMBOLS)
-        + "°℃℉♩♪♫♬Ø§№&/@^+=<>·⋅→↑↓#|\\`*-•[《》〈〉「」【】¹²³⁰⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉⁺⁻ⁿ"
+        + "°℃℉♩♪♫♬Ø§№&/@^+=<>·⋅→↑↓#|\\`*-•~[《》〈〉「」【】¹²³⁰⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉⁺⁻ⁿ"
     )
 )
 _RE_HAS_STEM_CHAR = re.compile(
     "[" + re.escape(_STEM_TRIGGER_CHARS) + "]"
 )
 _RE_HAS_UPPER_CODE = re.compile(
-    r"[A-ZÀ-ỸĐ]{2,}|[a-z][A-Z]|[A-Z]/[A-Z]|[A-ZÀ-ỸĐ][a-z]?\.(?:\s|\d)|\b(?:Node\.js|tk\.|tr\.\s*\d|O\()"
+    r"[A-ZÀ-ỸĐ]{2,}|[a-z][A-Z]|[A-Z]/[A-Z]|[A-ZÀ-ỸĐ][a-z]?\.(?:\s|\d)|\b(?:Node\.js|www\.|tk\.|tr\.\s*\d|O\()"
 )
 
 # Finance: prefix/suffix currencies & colloquial Vietnamese money (50k, 15tr, 2tr5)
 _RE_PRE_CUR = re.compile(rf"([$€£¥₩฿])\s*({_GROUPED_NUM})(?![\w\u0300-\u036f])")
-_RE_SUF_CUR = re.compile(rf"(?<![\w.])({_GROUPED_NUM})\s*({_SUF_CUR_ALT})(?![\w\u0300-\u036f])", re.IGNORECASE)
+_RE_SUF_CUR = re.compile(rf"(?<![\w.])({_GROUPED_NUM})[ \t]*({_SUF_CUR_ALT})(?![\w\u0300-\u036f\\])", re.IGNORECASE)
 _RE_SHORTHAND_TR_HALF = re.compile(r"(?<![\w.])(\d+)tr([1-9])(?![\w\u0300-\u036f])", re.IGNORECASE)
 _RE_SHORTHAND_TR = re.compile(r"(?<![\w.])(\d+(?:,\d+)?)tr(?![\w\u0300-\u036f])", re.IGNORECASE)
 _RE_SHORTHAND_K = re.compile(r"(?<![\w.])(\d+(?:,\d+)?)k(?![\w\u0300-\u036f])")
@@ -449,6 +456,7 @@ _RE_PHONE_SEP = re.compile(r"[\s.-]+")
 _RE_PLAIN_CHEM = re.compile(rf"(?<![\w\u0300-\u036f])({_PLAIN_CHEM_ALT})(?![\w\u0300-\u036f])")
 _RE_CHEM_PART = re.compile(r"\(([A-Z][A-Za-z₀-₉]*)\)([₀-₉]*)|([A-Z][a-z]?)([₀-₉]*)")
 _RE_VAR_SUB = re.compile(r"(?<![A-Za-zÀ-ỹđ])([A-Za-z])([₀-₉]+)(?![A-Za-zÀ-ỹđ])")
+_RE_ANY_SUB = re.compile(r"([₀-₉]+)")
 _RE_CHEM_ARROW = re.compile(r"[ \t]{0,8}→[ \t]{0,8}")
 _RE_GAS_PPT = re.compile(r"([↑↓])")
 
@@ -473,13 +481,14 @@ _RE_DOT_MUL = re.compile(r"(?<=\S)\s*[·⋅]\s*(?=\S)")
 _RE_GREEK = re.compile(rf"({_GREEK_ALT})")
 _RE_FRAC = re.compile(rf"({_FRAC_ALT})")
 _RE_MATH_SYM = re.compile(rf"({_MATH_ALT})")
-_RE_MATH_OP = re.compile(r"(?<=\S)\s*([+=<>])\s*(?=\S)")
+_RE_MATH_OP = re.compile(r"(?<=\S)[ \t]*([+=<>])[ \t]*(?=\S)")
 _RE_ASCII_VAR_OP = re.compile(
     r"(?<![A-Za-z0-9À-ỹđ])([a-zA-Z])(?=\s+(?:cộng|trừ|nhân|chia|bằng|khác|nhỏ hơn|lớn hơn|xấp xỉ|thuộc|vuông góc|song song|suy ra|tiến tới|tương đương|tỉ lệ|giao|hợp|và|hoặc))"
 )
 _RE_OP_ASCII_VAR = re.compile(
     r"(\b(?:cộng|trừ|nhân|chia|bằng|khác|nhỏ hơn|lớn hơn|xấp xỉ|của|tiến tới|suy ra|tương đương|giao|hợp|phủ định|thuận với)\s+)([a-zA-Z])(?![A-Za-zÀ-ỹđ])"
 )
+_RE_LATEX_FN_ARG = re.compile(r"\\(sin|cos|tan|cot|log|ln)\s*\(\s*([a-zA-Z])\s*\)")
 _RE_MULTI_SPACE = re.compile(r" {2,}")
 _DIGITS = "không một hai ba bốn năm sáu bảy tám chín".split()
 
@@ -543,16 +552,21 @@ def _expand_url(m: re.Match[str]) -> str:
 
 
 def _expand_latex(text: str) -> str:
+    def _var(s: str) -> str:
+        s = s.strip()
+        return _VI_LETTER[s.lower()] if len(s) == 1 and s.isascii() and s.isalpha() else s
+
     text = _RE_LATEX_DOLLAR.sub(r" \1 ", text)
     text = _RE_LATEX_DELIM.sub(" ", text)
     text = _RE_LATEX_TEXT.sub(r" \1 ", text)
     text = _RE_LATEX_DEG.sub(" độ ", text)
     text = _RE_LATEX_POW.sub(r"^\1", text)
+    text = _RE_LATEX_FN_ARG.sub(lambda m: f" {_LATEX_CMDS[m[1]]} {_VI_LETTER[m[2].lower()]} ", text)
     text = _RE_LATEX_SQRT_N.sub(
-        lambda m: f" căn bậc {'ba' if m[1] == '3' else 'bốn'} của {m[2]} ", text
+        lambda m: f" căn bậc {'ba' if m[1] == '3' else 'bốn'} của {_var(m[2])} ", text
     )
-    text = _RE_LATEX_SQRT.sub(r" căn bậc hai của \1 ", text)
-    text = _RE_LATEX_FRAC.sub(r" \1 phần \2 ", text)
+    text = _RE_LATEX_SQRT.sub(lambda m: f" căn bậc hai của {_var(m[1])} ", text)
+    text = _RE_LATEX_FRAC.sub(lambda m: f" {_var(m[1])} phần {_var(m[2])} ", text)
     text = _RE_LATEX_CMD.sub(lambda m: f" {_LATEX_CMDS[m[1]]} ", text)
     text = _RE_LATEX_ESC.sub(lambda m: " và " if m[1] == "&" else "%", text)
     return text
@@ -572,17 +586,23 @@ def normalize_stem(text: str) -> str:
             text = _expand_latex(text)
         if "[" in text and "http" in text:
             text = _RE_MD_LINK.sub(r"\1", text)
-        if "http://" in text or "https://" in text:
-            text = _RE_URL.sub(_expand_url, text)
         if "#" in text:
             text = _RE_MD_HEADING.sub("", text)
+        if ">" in text:
+            text = _RE_MD_QUOTE.sub("", text)
+        if "|" in text:
+            text = _RE_MD_TABLE_SEP.sub("", text)
         if "-" in text or "*" in text or "•" in text:
             text = _RE_MD_BULLET.sub("", text)
         if "`" in text:
             text = _RE_MD_CODE.sub(r"\1", text)
+        if "~~" in text:
+            text = _RE_MD_STRIKE.sub(r"\1", text)
         if "*" in text:
             text = _RE_MD_BOLD.sub(r"\1", text)
             text = _RE_MD_ITALIC.sub(r"\1", text)
+    if "http://" in text or "https://" in text or "www." in text:
+        text = _RE_URL.sub(_expand_url, text)
 
     has_chem = ("⇌" in text) or ("⇄" in text) or any(c in _SUB_CHARS for c in text) or ("⁺" in text) or ("⁻" in text)
 
@@ -684,6 +704,8 @@ def normalize_stem(text: str) -> str:
             text = _RE_BIG_O.sub(_expand_big_o, text)
         if has_stem:
             text = _RE_CS_OP.sub(lambda m: _CS_OP_MAP[m[1]], text)
+            if "|" in text:
+                text = _RE_MD_TABLE_PIPE.sub(", ", text)
 
     # 6. Units with dots/exponents, blood pressure, temperatures, degrees, magnification.
     if has_digit:
@@ -754,6 +776,8 @@ def normalize_stem(text: str) -> str:
         if "·" in text or "⋅" in text:
             text = _RE_DOT_MUL.sub(" nhân ", text)
         text = _RE_GREEK.sub(lambda m: f" {_GREEK[m[1]]} ", text)
+        if any(c in _SUB_CHARS for c in text):
+            text = _RE_ANY_SUB.sub(lambda m: f" {m[1].translate(_SUB_DIGITS)} ", text)
         text = _RE_FRAC.sub(lambda m: f" {_FRACTIONS[m[1]]} ", text)
         text = _RE_MATH_SYM.sub(lambda m: f" {_MATH_SYMBOLS[m[1]]} ", text)
         has_eq = "=" in text

@@ -47,6 +47,12 @@ def _encode_bare(bare: str, tone: str, symbols: Container[str]) -> Optional[list
             continue
         if onset == "c" and rhyme and rhyme[0] in "eêi":
             continue
+        if onset == "ng" and rhyme and rhyme[0] in "eêi":
+            continue
+        if onset in ("gh", "ngh") and rhyme and rhyme[0] not in "eêi":
+            continue
+        if onset == "k" and rhyme and rhyme[0] not in "eêiy":
+            continue
         if _ok(rhyme):
             return ([onset] if onset else []) + [rhyme, tone]
     return None
