@@ -47,11 +47,37 @@ class VietnameseTests(unittest.TestCase):
             self.assertTrue(ph(value))
         self.assertEqual(ph("Ai dùng AI?"), ph("ai dùng ây ai?"))
         self.assertEqual(ph("Mai xem camera."), ph("Mai xem ca mê ra."))
-        self.assertEqual(ph("2026"), ph("hai không hai sáu"))
+        self.assertEqual(ph("2026"), ph("hai nghìn không trăm hai mươi sáu"))
+        self.assertEqual(ph("0912"), ph("không chín một hai"))
         self.assertEqual(ph("Victoria"), ph("vi to ri ơ"))
         with self.assertLogs("piper_tts.phonemize_vietnamese", level="WARNING"):
             self.assertEqual(len(ph("Mai về. Zqxvf. Cô nghỉ.")), 3)
         self.assertEqual(len(ph("camera " * 17)), 2)
+
+    def test_phonetic_and_normalization(self):
+        ph = self.voice.phonemize
+        self.assertEqual(ph("gì"), [["gi", "i", "huyen"]])
+        self.assertEqual(ph("gìn"), [["gi", "in", "huyen"]])
+        self.assertEqual(ph("giếng"), [["gi", "iêng", "sac"]])
+        self.assertEqual(ph("giết"), [["gi", "iêt", "sac"]])
+        self.assertEqual(ph("quýt"), [["qu", "it", "sac"]])
+        self.assertEqual(ph("quýnh"), [["qu", "inh", "sac"]])
+        self.assertEqual(ph("Ai đó?"), ph("Ai đó."))
+        self.assertEqual(ph("(ví dụ)"), ph("ví dụ"))
+        self.assertEqual(ph("ô-tô"), ph("ô tô"))
+        self.assertEqual(ph("Anh... anh đừng đi!"), ph("Anh, anh đừng đi."))
+        self.assertEqual(ph("1.250.000"), ph("một triệu hai trăm năm mươi nghìn"))
+        self.assertEqual(ph("75%"), ph("bảy mươi lăm phần trăm"))
+        self.assertEqual(ph("14h30"), ph("mười bốn giờ ba mươi phút"))
+        self.assertEqual(ph("08:30"), ph("tám giờ ba mươi phút"))
+        self.assertEqual(ph("12/05/2026"), ph("mười hai tháng năm năm hai nghìn không trăm hai mươi sáu"))
+        self.assertEqual(ph("Ngày 30/4 và 2/9"), ph("Ngày ba mươi tháng tư và hai tháng chín"))
+        self.assertEqual(ph("xấp xỉ 3,14."), ph("xấp xỉ ba phẩy mười bốn."))
+        self.assertEqual(ph("0912.345.678"), ph("không chín một hai, ba bốn năm, sáu bảy tám"))
+        self.assertEqual(ph("Chương IV và Thế kỷ XXI"), ph("Chương bốn và Thế kỷ hai mươi mốt"))
+        # Checked syllables without sac/nang fall through to English approximation
+        self.assertEqual(ph("git"), ph("ghít"))
+        self.assertEqual(ph("studio"), ph("sờ tu đi ô"))
 
     def test_custom_names(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -163,15 +189,15 @@ class VietnameseTests(unittest.TestCase):
             self.assertEqual((wav.getframerate(), wav.getnchannels()), (22050, 1))
             self.assertGreater(wav.getnframes(), 22050)
         cfg = self.voice.config
-        self.assertEqual((cfg.noise_scale, cfg.noise_w_scale, cfg.length_scale), (0.4, 0, 1))
-        def render(noise):
-            syn = SynthesisConfig(noise_scale=noise)
+        self.assertEqual((cfg.noise_scale, cfg.noise_w_scale, cfg.length_scale), (0.666, 0.8, 1.0))
+        def render(noise, noise_w):
+            syn = SynthesisConfig(noise_scale=noise, noise_w_scale=noise_w)
             return next(self.voice.synthesize("Bà bảo cơn bão đã qua.", syn)).audio_int16_bytes
 
-        self.assertEqual(len(render(None)), len(render(None)))
-        pcm = render(0)
+        self.assertEqual(len(render(None, 0)), len(render(None, 0)))
+        pcm = render(0, 0)
         self.assertTrue(any(pcm))
-        self.assertEqual(pcm, render(0))
+        self.assertEqual(pcm, render(0, 0))
 
 
 if __name__ == "__main__":

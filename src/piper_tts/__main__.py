@@ -170,7 +170,7 @@ def main() -> None:
         def lines() -> Iterable[str]:
             for input_path in args.input_file:
                 _LOGGER.debug("Reading text from %s", input_path)
-                with open(input_path, "r", encoding="utf-8") as input_file:
+                with open(input_path, "r", encoding="utf-8-sig") as input_file:
                     for line in input_file:
                         line = line.strip()
                         if line:
@@ -180,6 +180,8 @@ def main() -> None:
         # Input text from args or stdin
         texts: Iterable[str]
         if unknown_args:
+            if unknown_args[0] == "--":
+                unknown_args = unknown_args[1:]
             texts = [" ".join(unknown_args)]
         else:
             texts = sys.stdin

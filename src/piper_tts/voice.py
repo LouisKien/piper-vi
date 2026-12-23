@@ -158,10 +158,18 @@ def _with_sentence_silence(
     the silence is aligned to a "_" phoneme so that alignments still add up to
     the audio.
     """
+    prev_phonemes: list[str] = []
     for i, audio_chunk in enumerate(audio_chunks):
         if (i > 0) and (syn_config.sentence_silence > 0):
+            # Mid-sentence clause splits already carry VITS comma tail silence;
+            # insert a shorter pause than full sentence boundaries.
+            silence_sec = (
+                syn_config.sentence_silence * 0.2
+                if prev_phonemes and prev_phonemes[-1] == ","
+                else syn_config.sentence_silence
+            )
             # Whole samples, so that 16-bit audio never gets a half sample (#253)
-            num_samples = int(audio_chunk.sample_rate * syn_config.sentence_silence)
+            num_samples = int(audio_chunk.sample_rate * silence_sec)
             yield AudioChunk(
                 sample_rate=audio_chunk.sample_rate,
                 sample_width=audio_chunk.sample_width,
@@ -180,6 +188,7 @@ def _with_sentence_silence(
                 ),
             )
 
+        prev_phonemes = audio_chunk.phonemes
         yield audio_chunk
 
 
@@ -550,6 +559,10 @@ class PiperVoice:
                 if max_val < 1e-8:
                     # Prevent division by zero
                     audio = np.zeros_like(audio)
+                elif vietnamese:
+                    # Keep loudness consistent across sentences with -1 dBFS headroom
+                    # instead of per-chunk peak pumping to 0 dBFS.
+                    audio = audio * min(1.8, 0.891 / max_val)
                 else:
                     audio = audio / max_val
 

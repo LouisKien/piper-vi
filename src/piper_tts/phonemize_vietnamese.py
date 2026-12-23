@@ -13,9 +13,18 @@ from typing import Container, Iterable, Iterator, Optional, Union
 _LOG = logging.getLogger(__name__)
 _TONES = {"\u0301": "sac", "\u0300": "huyen", "\u0309": "hoi",
           "\u0303": "nga", "\u0323": "nang"}
-_ONSETS = set("b c d đ g h k l m n p q r s t v x ch gh gi kh nh ng ngh ph qu th tr".split())
-_PUNCT = str.maketrans({"…": "...", "—": ",", "–": ",", "“": "", "”": "",
-                        "‘": "", "’": "", '"': "", "\ufeff": ""})
+_ONSETS = set("b c d đ g h k l m n p r s t v x ch gh gi kh nh ng ngh ph qu th tr".split())
+_CHECKED = ("p", "t", "c", "ch")
+_VOWELS = "aăâeêioôơuưy"
+# Only ',' and '.' are trained punctuation in the voice; map others cleanly.
+_PUNCT = str.maketrans({
+    "…": ".", "—": ",", "–": ",", ";": ",", ":": ",", "!": ".", "?": ".",
+    "“": "", "”": "", "‘": "", "’": "", '"': "", "'": "",
+    "«": "", "»": "", "(": "", ")": "", "[": "", "]": "", "\ufeff": "",
+})
+_BREAK_BEFORE = frozenset(
+    "nhưng mà nên vì bởi tuy nếu rồi hoặc để rằng còn và".split()
+)
 
 
 def _syllable(word: str, symbols: Container[str]) -> list[str]:
@@ -24,12 +33,22 @@ def _syllable(word: str, symbols: Container[str]) -> list[str]:
     tones = [_TONES[c] for c in chars if c in _TONES]
     bare = ud.normalize("NFC", "".join(c for c in chars if c not in _TONES))
     if word.isalpha() and len(tones) <= 1:
+        tone = tones[0] if tones else "ngang"
+        ok = lambda r: bool(r) and r in symbols and r[0] in _VOWELS and not (
+            r.endswith(_CHECKED) and tone not in ("sac", "nang")
+        )
+        if bare == "gi" and "gi" in symbols and ok("i"):
+            return ["gi", "i", tone]
+        if bare.startswith("gi") and len(bare) > 2 and "gi" in symbols and bare[2] not in "aăâeoôơuưy" and ok("i" + bare[2:]):
+            return ["gi", "i" + bare[2:], tone]
+        if bare.startswith("quy") and len(bare) > 3 and "qu" in symbols and not ok(bare[2:]) and ok("i" + bare[3:]):
+            return ["qu", "i" + bare[3:], tone]
         for n in (3, 2, 1, 0):
             onset, rhyme = bare[:n], bare[n:]
             if n and (onset not in _ONSETS or onset not in symbols):
                 continue
-            if rhyme in symbols and rhyme[0] in "aăâeêioôơuưy":
-                return ([onset] if onset else []) + [rhyme, tones[0] if tones else "ngang"]
+            if ok(rhyme):
+                return ([onset] if onset else []) + [rhyme, tone]
     raise ValueError(f"Unsupported Vietnamese syllable {word!r}. Spell out numbers and foreign words.")
 
 
@@ -68,6 +87,156 @@ _INITIAL = dict(zip("B CH D DH F G HH JH K L M N NG P R S SH T TH V W Y Z ZH".sp
                     "b ch đ đ ph g h gi c l m n ng p r x s t th v qu d d gi".split()))
 _FINAL = {"M": "m", "N": "n", "NG": "ng", "K": "c", "G": "c", "D": "t",
           "T": "t", "P": "p", "B": "p", "S": "t", "Z": "t", "CH": "ch"}
+_CLUSTER = {"S": "sờ", "P": "pờ", "B": "bờ", "K": "cờ", "F": "phờ", "G": "gờ"}
+_ROMAN_VAL = {"I": 1, "V": 5, "X": 10}
+_SCALES = ("", "nghìn", "triệu", "tỷ")
+
+
+def _roman_to_int(s: str) -> int:
+    total = prev = 0
+    for ch in reversed(s):
+        val = _ROMAN_VAL[ch]
+        total += -val if val < prev else val
+        prev = val
+    return total
+
+
+def _vi_month(m: int) -> str:
+    return "tư" if m == 4 else _vi_int(str(m))
+
+
+def _vi_triple(n: int, full: bool) -> list[str]:
+    h, rem = divmod(n, 100)
+    t, u = divmod(rem, 10)
+    out: list[str] = []
+    if h or full:
+        out.extend([_DIGITS[h], "trăm"])
+    if t > 1:
+        out.extend([_DIGITS[t], "mươi"])
+        if u == 1:
+            out.append("mốt")
+        elif u == 5:
+            out.append("lăm")
+        elif u:
+            out.append(_DIGITS[u])
+    elif t == 1:
+        out.append("mười")
+        if u == 5:
+            out.append("lăm")
+        elif u:
+            out.append(_DIGITS[u])
+    elif u:
+        if h or full:
+            out.append("linh")
+        out.append(_DIGITS[u])
+    return out
+
+
+def _vi_int(raw: str) -> str:
+    if len(raw) > 12 or (len(raw) > 1 and raw[0] == "0"):
+        return " ".join(_DIGITS[int(c)] for c in raw)
+    n = int(raw)
+    if n == 0:
+        return "không"
+    groups = []
+    while n:
+        n, g = divmod(n, 1000)
+        groups.append(g)
+    out: list[str] = []
+    for idx in range(len(groups) - 1, -1, -1):
+        g = groups[idx]
+        if not g:
+            continue
+        out.extend(_vi_triple(g, bool(out)))
+        if _SCALES[idx]:
+            out.append(_SCALES[idx])
+    return " ".join(out)
+
+
+def _vi_num(raw: str) -> str:
+    neg = raw.startswith("-")
+    s = raw[1:] if neg else raw
+    prefix = "âm " if neg else ""
+    if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", s):
+        return prefix + _vi_int(s.replace(".", ""))
+    if re.fullmatch(r"\d{1,3}(?:,\d{3})+", s):
+        return prefix + _vi_int(s.replace(",", ""))
+    if "," in s or "." in s:
+        whole, frac = re.split(r"[.,]", s, maxsplit=1)
+        if len(frac) <= 2 and frac[0] != "0":
+            tail = _vi_int(frac)
+        else:
+            tail = " ".join(_DIGITS[int(c)] for c in frac)
+        return f"{prefix}{_vi_int(whole)} phẩy {tail}"
+    return prefix + _vi_int(s)
+
+
+def _normalize_vi(text: str) -> str:
+    """Normalize basic Vietnamese numbers, dates, times and punctuation."""
+    # Mid-sentence hesitation ellipsis followed by lowercase becomes a comma pause.
+    text = re.sub(r"(?:\.\.\.|…)(?=\s+[a-zà-ỹđ])", ",", text)
+    # Contextual Roman numerals (e.g. Chương IV, Thế kỷ XXI, Quận I).
+    text = re.sub(
+        r"(?i)\b(chương|phần|tập|hồi|mục|quyển|thế\s+kỷ|thế\s+chiến|quận|cấp|loại|hạng|giai\s+đoạn|thời\s+kỳ|đợt|bước|bài|điều)(\s+)"
+        r"(?-i:(X{1,3}(?:IX|IV|V?I{0,3})|IX|IV|V?I{1,3}|V))\b",
+        lambda m: f"{m[1]}{m[2]}{_vi_int(str(_roman_to_int(m[3])))}",
+        text,
+    )
+    # Dotted leading-zero digit groups (e.g. phone numbers 0912.345.678).
+    text = re.sub(
+        r"(?<!\d)(0\d{2,3}(?:\.\d{3,4}){1,2})(?!\d)",
+        lambda m: ", ".join(" ".join(_DIGITS[int(c)] for c in g) for g in m[1].split(".")),
+        text,
+    )
+    text = re.sub(
+        r"\b(0?[1-9]|[12]\d|3[01])[/\-](0?[1-9]|1[0-2])[/\-]([12]\d{3})\b",
+        lambda m: f"{_vi_int(str(int(m[1])))} tháng {_vi_month(int(m[2]))} năm {_vi_int(m[3])}",
+        text,
+    )
+    # Short dates dd/mm after Vietnamese date context (e.g. ngày 30/4 và 2/9).
+    def _date_short(m):
+        return f"{m[1]}{_vi_int(str(int(m[2])))} tháng {_vi_month(int(m[3]))}"
+    text = re.sub(
+        r"(?i)(\b(?:ngày|dịp|lễ|mùng|hôm|đêm|sáng|chiều|tối)\s+)(0?[1-9]|[12]\d|3[01])/(0?[1-9]|1[0-2])\b",
+        _date_short,
+        text,
+    )
+    text = re.sub(
+        r"(?i)(tháng\s+\S+(?:\s+\S+)?\s+(?:và|đến|tới|hay|hoặc)\s+)(0?[1-9]|[12]\d|3[01])/(0?[1-9]|1[0-2])\b",
+        _date_short,
+        text,
+    )
+    text = re.sub(
+        r"\b([01]?\d|2[0-3])\s*[hH]\s*([0-5]\d)\b",
+        lambda m: f"{_vi_int(str(int(m[1])))} giờ" + ("" if int(m[2]) == 0 else f" {_vi_int(str(int(m[2])))} phút"),
+        text,
+    )
+    text = re.sub(
+        r"\b([01]?\d|2[0-3])\s*[hH](?![\w\u0300-\u036f])",
+        lambda m: f"{_vi_int(str(int(m[1])))} giờ",
+        text,
+    )
+    text = re.sub(
+        r"\b([01]?\d|2[0-3]):([0-5]\d)\b",
+        lambda m: f"{_vi_int(str(int(m[1])))} giờ" + ("" if int(m[2]) == 0 else f" {_vi_int(str(int(m[2])))} phút"),
+        text,
+    )
+    text = re.sub(r"(-?\d+(?:[.,]\d+)?)\s*%", lambda m: f"{_vi_num(m[1])} phần trăm", text)
+    text = re.sub(
+        r"(?<![\w.])(\d+)\s*[-–—]\s*(\d+)(?![\w.])",
+        lambda m: f"{_vi_int(m[1])} đến {_vi_int(m[2])}",
+        text,
+    )
+    text = re.sub(
+        r"(?<![\w.,])(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+)(?![\w])",
+        lambda m: _vi_num(m[1]),
+        text,
+    )
+    text = re.sub(r"(?<![\w.,])(-?\d+[.,]\d+)(?![\w])", lambda m: _vi_num(m[1]), text)
+    text = re.sub(r"(?<![\w.,])(-\d+)(?![\w])", lambda m: _vi_num(m[1]), text)
+    text = re.sub(r"\b(\d+)\b", lambda m: _vi_int(m[1]), text)
+    text = re.sub(r"(?<=\w)-(?=\w)", " ", text)
+    return text
 
 
 @lru_cache(maxsize=1)
@@ -90,8 +259,19 @@ def _approximate(word, symbols):
     result = []
     for j, i in enumerate(vowels):
         end = vowels[j + 1] - 1 if j + 1 < len(vowels) else len(phones)
+        if j == 0 and i >= 2:
+            c2, c1 = phones[i - 2], phones[i - 1]
+            if c2 == "S" and c1 in ("T", "P", "K", "M", "N", "L"):
+                result.append(_CLUSTER[c2])
+            elif c2 in ("P", "B", "K", "F", "G") and c1 in ("R", "L"):
+                result.append(_CLUSTER[c2])
         start = _INITIAL.get(phones[i - 1], "") if i else ""
+        if j == 0 and i >= 2 and phones[i - 2] == "T" and phones[i - 1] == "R":
+            start = "tr"
         vowel = _VOWEL[phones[i]]
+        if j == len(vowels) - 1 and phones[i] in ("AH", "IH") and i + 1 < len(phones) and phones[i + 1] == "L":
+            result.append(start + "ồ")
+            continue
         if start == "qu" and vowel == "u":
             start = "v"
         if vowel[0] in "ei":
@@ -135,7 +315,7 @@ def _spell(word):
 # Include combining marks so decomposed Vietnamese works without normalizing
 # an entire book. Underscores are separators except in explicit overrides.
 _PARTS = re.compile(r"[\w\u0300-\u036f]+|\s+|[^\w\s]")
-_PUNCTUATION = ".,!?;:()-'"
+_PUNCTUATION = ".,-"
 
 
 class VietnamesePhonemizer:
@@ -194,33 +374,36 @@ class VietnamesePhonemizer:
 
     def iter_sentences(self, text: str) -> Iterator[list[str]]:
         """Keep only the current sentence. Limit repeated punctuation and words."""
+        if not self.strict:
+            text = _normalize_vi(text)
         tokens: list[str] = []
         count = 0
+        break_at: Optional[tuple[int, int]] = None
         have_speech = False
         for match in _PARTS.finditer(text):
             raw = match[0]
             if raw.isspace():
                 if "\n" in raw and tokens:
                     yield tokens
-                    tokens, count = [], 0
+                    tokens, count, break_at = [], 0, None
                 continue
             if len(raw) > 1024:
                 raise ValueError(f"Word too long at character {match.start()}")
             part = ud.normalize("NFC", raw).translate(_PUNCT)
             if not part:
                 continue
-            if part == "...":
-                part = "."
             if part in _PUNCTUATION:
+                if part == "-":
+                    part = ","
                 if tokens:
                     if tokens[-1] in _PUNCTUATION:
-                        if part in ".!?":
-                            tokens[-1] = part
+                        if part == ".":
+                            tokens[-1] = "."
                     else:
                         tokens.append(part)
-                    if part in ".!?" or (part in ",;:" and count >= 30):
+                    if part == "." or (part == "," and count >= 25):
                         yield tokens
-                        tokens, count = [], 0
+                        tokens, count, break_at = [], 0, None
                 continue
             if part not in self.names and not any(c.isalnum() for c in part):
                 if part != "_":
@@ -231,10 +414,23 @@ class VietnamesePhonemizer:
             for token in ([part] if part in self.names else part.split("_")):
                 if not token:
                     continue
+                if 20 <= count < 50 and token.lower() in _BREAK_BEFORE and tokens:
+                    break_at = (len(tokens), count)
                 for encoded in self._word(token):
                     if count >= 50:
-                        yield tokens
-                        tokens, count = [], 0
+                        if break_at is not None:
+                            pos, used = break_at
+                            chunk = tokens[:pos]
+                            if chunk and chunk[-1] not in _PUNCTUATION:
+                                chunk.append(",")
+                            yield chunk
+                            rest = tokens[pos:]
+                            if rest and rest[0] == " ":
+                                rest = rest[1:]
+                            tokens, count, break_at = rest, count - used, None
+                        else:
+                            yield tokens
+                            tokens, count, break_at = [], 0, None
                     if tokens:
                         tokens.append(" ")
                     tokens.extend(encoded)
