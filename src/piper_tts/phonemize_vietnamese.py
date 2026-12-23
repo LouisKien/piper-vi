@@ -332,7 +332,9 @@ def _spell(word: str, strict: bool = False) -> list[str]:
 # Include combining marks so decomposed Vietnamese works without normalizing
 # an entire book. Underscores are separators except in explicit overrides.
 # Keep Latin/Vietnamese words separate from adjacent non-Latin scripts or symbols.
-_PARTS = re.compile(r"[A-Za-z0-9_\u00c0-\u024f\u1e00-\u1eff\u0300-\u036f]+|\s+|[^\w\s]|[\w]+")
+_PARTS = re.compile(
+    r"[A-Za-z0-9_\u00c0-\u024f\u1e00-\u1eff\u0300-\u036f]+|\s+|[^\w\s]|[^\WA-Za-z0-9_\u00c0-\u024f\u1e00-\u1eff\u0300-\u036f]+"
+)
 _PUNCTUATION = ".,-"
 
 
