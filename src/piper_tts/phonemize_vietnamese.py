@@ -133,6 +133,8 @@ _RE_RANGE = re.compile(
     rf"(?<![\w.,])({_RNUM})(%?)\s*[-–—]\s*({_RNUM})(%?)(?![\w]|(?:\.\d)|(?:,\d))"
 )
 _RE_PCT = re.compile(r"(?<![\w.,-])(-?\d+(?:[.,]\d+)?)\s*%")
+_RE_THOUS_DEC_VI = re.compile(r"(?<![\w.,-])(-?\d{1,3}(?:\.\d{3})+),(\d+)(?![\w])")
+_RE_THOUS_DEC_EN = re.compile(r"(?<![\w.,-])(-?\d{1,3}(?:,\d{3})+)\.(\d+)(?![\w])")
 _RE_THOUS = re.compile(r"(?<![\w.,])(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3}){2,})(?![\w])")
 _RE_DEC = re.compile(r"(?<![\w.,-])(-?\d+[.,]\d+)(?![\w])")
 _RE_NEG = re.compile(r"(?<![\w.,-])(-\d{1,32})(?![\w])")
@@ -222,6 +224,12 @@ def _vi_int(raw: str) -> str:
     return " ".join(out)
 
 
+def _vi_frac(frac: str) -> str:
+    if len(frac) <= 2 and frac[0] != "0":
+        return _vi_int(frac)
+    return " ".join(_DIGITS[int(c)] for c in frac)
+
+
 def _vi_num(raw: str) -> str:
     neg = raw.startswith("-")
     s = raw[1:] if neg else raw
@@ -232,11 +240,7 @@ def _vi_num(raw: str) -> str:
         return prefix + _vi_int(s.replace(",", ""))
     if "," in s or "." in s:
         whole, frac = _RE_DEC_SPLIT.split(s, maxsplit=1)
-        if len(frac) <= 2 and frac[0] != "0":
-            tail = _vi_int(frac)
-        else:
-            tail = " ".join(_DIGITS[int(c)] for c in frac)
-        return f"{prefix}{_vi_int(whole)} phẩy {tail}"
+        return f"{prefix}{_vi_int(whole)} phẩy {_vi_frac(frac)}"
     return prefix + _vi_int(s)
 
 
@@ -297,6 +301,12 @@ def _normalize_vi(text: str) -> str:
         if "%" in text:
             text = _RE_PCT.sub(lambda m: f"{_vi_num(m[1])} phần trăm", text)
         if "." in text or "," in text:
+            text = _RE_THOUS_DEC_VI.sub(
+                lambda m: f"{_vi_num(m[1])} phẩy {_vi_frac(m[2])}", text
+            )
+            text = _RE_THOUS_DEC_EN.sub(
+                lambda m: f"{_vi_num(m[1].replace(',', ''))} phẩy {_vi_frac(m[2])}", text
+            )
             text = _RE_THOUS.sub(lambda m: _vi_num(m[1]), text)
             text = _RE_DEC.sub(lambda m: _vi_num(m[1]), text)
         if "-" in text:

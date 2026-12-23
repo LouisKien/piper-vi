@@ -324,7 +324,7 @@ _ADMIN_ABBREV = [
 ]
 
 _NUM = r"-?\d+(?:[.,]\d+)?"
-_GROUPED_NUM = r"\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d+(?:[.,]\d+)?"
+_GROUPED_NUM = r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?"
 _RE_COMMA_THOUS = re.compile(r"\d{1,3}(?:,\d{3})+")
 _COMP_ALT = "|".join(re.escape(k) for k in sorted(_COMPOUND_DOT_SUP_UNITS, key=len, reverse=True))
 _UNIT_ALT = "|".join(re.escape(k) for k in sorted(_UNITS_CS, key=len, reverse=True))
@@ -373,7 +373,7 @@ _RE_MAP_SCALE = re.compile(r"(?<![\w.])1:(\d{1,3}(?:\.\d{3})+|\d{3,})(?!\d)")
 # Digital life: email, intl phone, versions, aspect ratios, 24/7, 5G/4K/3D, chip codes
 _RE_EMAIL = re.compile(r"(?<![A-Za-z0-9._-])([A-Za-z0-9._-]{1,64})@([A-Za-z0-9-]{1,63}(?:\.[A-Za-z]{2,16}){1,6})\b")
 _RE_INTL_PHONE = re.compile(r"\+(\d{1,3})((?:[\s.-]\d{2,4}){2,3})\b")
-_RE_VER_V = re.compile(r"(?i)\b(?:phiên\s+bản\s+)?v(\d+(?:\.\d+)+)\b")
+_RE_VER_V = re.compile(r"(?i)\b(?:(?:phiên\s+)?bản\s+)?v(\d+(?:\.\d+)+)\b")
 _RE_VER_BARE = re.compile(r"(?<![\w.])(\d{1,2}(?:\.\d{1,2}){2,})(?![\w])")
 _RE_ASPECT_CTX = re.compile(r"(?i)(\b(?:tỉ\s+lệ|tỷ\s+lệ|màn\s+hình|khung\s+hình)\s+)(\d{1,2}):(\d{1,2})\b")
 _RE_ASPECT_BARE = re.compile(r"(?<![\w:])(16:9|21:9|4:3|3:2|1:1)(?![\w:])")
@@ -558,7 +558,7 @@ def _expand_latex(text: str) -> str:
 
     text = _RE_LATEX_DOLLAR.sub(r" \1 ", text)
     text = _RE_LATEX_DELIM.sub(" ", text)
-    text = _RE_LATEX_TEXT.sub(r" \1 ", text)
+    text = _RE_LATEX_TEXT.sub(r"\1", text)
     text = _RE_LATEX_DEG.sub(" độ ", text)
     text = _RE_LATEX_POW.sub(r"^\1", text)
     text = _RE_LATEX_FN_ARG.sub(lambda m: f" {_LATEX_CMDS[m[1]]} {_VI_LETTER[m[2].lower()]} ", text)
